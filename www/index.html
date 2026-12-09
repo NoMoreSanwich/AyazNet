@@ -224,7 +224,7 @@ async function runBusy(title,fn){
 
 /* ---------- Firebase: sign-in and live sync ---------- */
 const CFGK='ayaznet_fbcfg';
-let FS=null,AUTH=null,UID=null,gate=null,UNS=[],tmo=0,lastErr='';
+let FS=null,AUTH=null,UID=null,gate=null,UNS=[],tmo=0;
 const mkDB=()=>({collection:n=>FS.collection('users/'+UID+'/'+n),doc:p=>FS.doc('users/'+UID+'/'+p)});
 function loadCfg(){try{const c=JSON.parse(localStorage.getItem(CFGK)||'null');return c&&c.apiKey&&c.projectId?c:null}catch(e){return null}}
 function parseCfg(t){
@@ -240,7 +240,7 @@ function subscribe(){
   tmo=setTimeout(()=>{
     if(!ready){ready=true;setSync('slow',"Can't reach the server");draw()}
     else if(!KEYS.every(k=>fresh[k]))setSync('slow','May be out of date');
-  },10000);
+  },30000);
   const note=(k,sn,n)=>{
     if(!sn.metadata.fromCache){fresh[k]=true;got[k]=true}else if(n>0)got[k]=true;
     if(!ready&&KEYS.every(x=>got[x])){ready=true}
@@ -248,7 +248,7 @@ function subscribe(){
     schedule();
   };
   const onErr=e=>{
-    console.warn(e);lastErr=((e&&e.code)||'')+' '+((e&&e.message)||'').slice(0,160);
+    console.warn(e);
     setSync('err',e&&e.code==='permission-denied'?'Rules blocked':'Sync problem');
     if(!ready){ready=true;draw()}
   };
@@ -264,7 +264,7 @@ function initFirebase(cfg){
   try{
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     FS=firebase.firestore();
-    try{FS.settings({experimentalForceLongPolling:true,useFetchStreams:false,merge:true})}catch(e){}
+    try{FS.settings({experimentalForceLongPolling:true,merge:true})}catch(e){}
     FS.enablePersistence({synchronizeTabs:true}).catch(()=>{});
     AUTH=firebase.auth();
   }catch(e){gate='cfg';draw();toast('Those Firebase details are not valid');return}
@@ -313,7 +313,7 @@ document.addEventListener('focusout',()=>{if(dirty)setTimeout(schedule,60)});
 /* ---------- Views ---------- */
 function banner(){
   
-  if(sync==='slow'||sync==='err')return '<div class="note warn">Cannot reach the server right now. You may be looking at older data. Changes sync when the connection comes back.'+(lastErr.trim()?'<br><small>Reason: '+esc(lastErr)+'</small>':'')+'</div>';
+  if(sync==='slow'||sync==='err')return '<div class="note warn">Cannot reach the server right now. You may be looking at older data. Changes sync when the connection comes back.</div>';
   
   return '';
 }

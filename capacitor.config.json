@@ -1,0 +1,7 @@
+{
+  "appId": "com.ayaznet.billing",
+  "appName": "AyazNet",
+  "webDir": "www",
+  "backgroundColor": "#09090b",
+  "android": { "allowMixedContent": false }
+}

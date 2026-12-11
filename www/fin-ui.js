@@ -110,9 +110,11 @@ function custHist(cid){
   modal(`<h3>${esc(c.name)}</h3><p class="mu" style="margin:-4px 0 8px">${esc(c.address||'')}</p><div class="mini"><div><small>This month</small>${money(o.rem)}</div><div><small>Previous</small>${money(o.prev)}</div><div><small>Total owed</small>${money(o.total)}</div></div>`
    +(o.months.length?`<p class="small">Unpaid earlier months: ${o.months.map(x=>nm(x.m)+' '+money(x.rem)).map(esc).join(', ')}</p>`:'')
    +(F_arrears(c)>0?`<p class="small">Previous balance still owed: ${money(F_arrears(c))}</p>`:'')
-   +`<div class="card" style="max-height:48vh;overflow:auto">${ps.map(p=>`<div class="row"><div class="gr"><b>${p.kind==='arrears'?'Previous balance':nm(p.m)}</b><small>${fdate(p.date)} · ${esc(p.method)}${p.v&&p.kind!=='arrears'&&p.bal>0?' · balance '+money(p.bal):''}</small></div><b class="ok">${money(p.amt)}</b><button class="b s g" onclick="showReceipt('${p.id}')">Receipt</button></div>`).join('')||'<p class="mu">No payments yet.</p>'}</div>`
+   +`<div class="card" style="max-height:48vh;overflow:auto">${ps.map(p=>`<div class="row"><div class="gr"><b>${p.kind==='arrears'?'Previous balance':nm(p.m)}</b><small>${fdate(p.date)} · ${esc(p.method)}${p.v&&p.kind!=='arrears'&&p.bal>0?' · balance '+money(p.bal):''}</small></div><b class="ok">${money(p.amt)}</b><button class="b s g" onclick="showReceipt('${p.id}')">Receipt</button><button class="b s d" onclick="delPay('${p.id}','${cid}')">Delete</button></div>`).join('')||'<p class="mu">No payments yet.</p>'}</div>`
    +`<div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="payForm('${cid}','${today()}','${month}')">Receive payment</button></div>`);
 }
+function delPay(id,cid){const p=S.pay.find(x=>x.id===id);if(!p)return;
+  ask('Delete the payment of '+money(p.amt)+' ('+(p.kind==='arrears'?'previous balance':nm(p.m))+') from '+p.name+'? The customer will owe it again.',async()=>{await del('pay',id);draw();custHist(cid)})}
 const F_arrears=c=>FIN.arrearsLeft(S,c);
 
 /* ---------- reports ---------- */

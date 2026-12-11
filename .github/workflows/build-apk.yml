@@ -16,6 +16,10 @@ jobs:
       - run: npx cap add android
       - run: npx capacitor-assets generate --android || echo "icon generation skipped"
       - run: npx cap sync android
+      - name: Fixed signing key and version number
+        run: |
+          cp signing/ayaznet.keystore android/app/ayaznet.keystore
+          python3 signing/patch-gradle.py ${{ github.run_number }}
       - run: ./gradlew assembleDebug
         working-directory: android
       - uses: actions/upload-artifact@v4

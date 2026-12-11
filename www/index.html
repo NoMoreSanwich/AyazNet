@@ -394,9 +394,10 @@ function delOut(id,ds){const o=S.out.find(x=>x.id===id);ask('Delete '+o.cat+' of
 function lstPay(){
   return filt(S.cu,q).map(c=>({c,x:FIN.monthStatus(S,c,month)})).filter(o=>flt==='all'||(flt==='due'&&o.x.status!=='paid')||o.x.status===flt).map(({c,x})=>{
     const ps=S.pay.filter(p=>p.cid===c.id&&p.m===month&&p.kind!=='arrears');
+    const lp=ps.slice().sort((a,b)=>(a.ts||0)-(b.ts||0)||String(a.date).localeCompare(String(b.date))).pop(),rb=lp?`<button class="b s" onclick="showReceipt('${lp.id}')">Generate receipt</button>`:'';
     return `<div class="row"><span class="av">${esc((c.name||'?')[0])}</span><div class="gr"><b>${esc(c.name)}</b> ${x.status==='partial'?'<span class="pill partial">Partial</span>':''}<small>${esc(c.address||'')}</small><small>${esc((pkOf(c.pk)||{}).name||'No package')} · ${money(priceOf(c))}${x.status==='partial'?' · received '+money(x.rec)+' · owes '+money(x.rem):''}</small></div>`
-    +(x.status==='paid'?(ps.length===1?`<button class="b s" onclick="showReceipt('${ps[0].id}')">Generate receipt</button><button class="b s d" onclick="undoPay('${ps[0].id}')">Undo</button>`:`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`)
-       :`${ps.length?`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`:`<button class="b s g" onclick="remind('${c.id}')">Remind</button>`}<button class="b s" onclick="payForm('${c.id}','${today()}','${month}')">${x.status==='partial'?'Receive more':'Received'}</button>`)+'</div>'}).join('')||'<p class="mu">No customers to show.</p>';
+    +(x.status==='paid'?rb+(ps.length===1?`<button class="b s d" onclick="undoPay('${ps[0].id}')">Undo</button>`:`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`)
+       :rb+`${ps.length?`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`:`<button class="b s g" onclick="remind('${c.id}')">Remind</button>`}<button class="b s" onclick="payForm('${c.id}','${today()}','${month}')">${x.status==='partial'?'Receive more':'Received'}</button>`)+'</div>'}).join('')||'<p class="mu">No customers to show.</p>';
 }
 function vPay(){
   const rows=S.cu.map(c=>({c,x:FIN.monthStatus(S,c,month)})),mp=S.pay.filter(p=>p.m===month&&p.kind!=='arrears');
@@ -434,7 +435,7 @@ function savePay(cid){
     p=Object.assign(base,{id:cid+'_'+m+'_'+uid().slice(0,5),due:x.due,bal:Math.max(0,x.due-x.rec-amt)});
   }
   if(!once('pay|'+cid+'|'+m+'|'+amt+'|'+d+'|'+tw))return;
-  put('pay',p);draw();showReceipt(p.id);
+  put('pay',p);closeM();draw();toast('Payment saved. Tap Generate receipt if you need a slip');
 }
 function undoPay(id){const p=S.pay.find(x=>x.id===id);ask('Remove the payment of '+money(p.amt)+' from '+p.name+'?',()=>{del('pay',id);draw()})}
 function wa(ph,text){

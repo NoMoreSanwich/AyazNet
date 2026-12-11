@@ -1,0 +1,2 @@
+/* Same Firebase project as before. These values identify the project; the data is protected by the Firestore rules and by sign-in. */
+window.AYAZ_DEFAULT_CFG={apiKey:"AIzaSyDHSAXAXmusqmaO_1h8I6nWc5sR9oOj2ww",authDomain:"ayaznet-5a8cd.firebaseapp.com",projectId:"ayaznet-5a8cd",storageBucket:"ayaznet-5a8cd.firebasestorage.app",messagingSenderId:"268283174665",appId:"1:268283174665:web:2b2c3ccb38c822f84c3dd8"};

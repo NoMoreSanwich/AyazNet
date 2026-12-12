@@ -60,3 +60,6 @@
 .rp-line:last-child{border-bottom:0}
 .rp-line.tot{font-weight:700;border-top:1px solid var(--y);border-bottom:0;margin-top:4px;color:var(--y)}
 .rp-line span:first-child{min-width:0;overflow-wrap:anywhere}
+.mrow{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--bd);margin:0;cursor:pointer}
+.mrow:last-child{border-bottom:0}.mrow input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--y)}
+.tag.off{color:var(--out);border-color:rgba(255,107,94,.45)}

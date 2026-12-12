@@ -344,29 +344,30 @@ function calFin(pre){return FIN.flows(S).filter(e=>e.src==='fin'&&e.acc==='biz'&
 function vCal(){
   const pin={},pout={},cats={};
   S.pay.filter(p=>ym(p.date)===month).forEach(p=>pin[p.date]=(pin[p.date]||0)+p.amt);
-  S.out.filter(o=>ym(o.date)===month).forEach(o=>{pout[o.date]=(pout[o.date]||0)+o.amt;cats[o.cat]=(cats[o.cat]||0)+o.amt});
+  S.out.filter(o=>ym(o.date)===month).forEach(o=>{pout[o.date]=(pout[o.date]||0)+o.amt;const k=FIN.outCat(o);cats[k]=(cats[k]||0)+o.amt});
   calFin(month).forEach(e=>{if(e.sign>0)pin[e.date]=(pin[e.date]||0)+e.amt;else{pout[e.date]=(pout[e.date]||0)+e.amt;const k=e.cat||'Other';cats[k]=(cats[k]||0)+e.amt}});
   const a=sum(Object.values(pin),x=>x),b=sum(Object.values(pout),x=>x);
   const[y,m]=month.split('-').map(Number),first=new Date(y,m-1,1).getDay(),days=new Date(y,m,0).getDate();
   let cells='SMTWTFS'.split('').map(d=>`<i class="wk">${d}</i>`).join('')+'<i></i>'.repeat(first);
   for(let d=1;d<=days;d++){const ds=month+'-'+String(d).padStart(2,'0');
     cells+=`<button class="day${ds===today()?' now':''}${pin[ds]||pout[ds]?' has':''}" onclick="dayOpen('${ds}')"><b>${d}</b>${pin[ds]?`<u class="in">+${short(pin[ds])}</u>`:''}${pout[ds]?`<u class="out">−${short(pout[ds])}</u>`:''}</button>`}
-  const stt=S.cu.map(c=>({c,x:FIN.monthStatus(S,c,month)})),pend=stt.filter(o=>o.x.status!=='paid');
+  const stt=S.cu.filter(c=>FIN.billable(S,c,month)).map(c=>({c,x:FIN.monthStatus(S,c,month)})),pend=stt.filter(o=>o.x.status==='unpaid'||o.x.status==='partial');
   let h=monthNav()+`<div class="sum"><div class="in"><small>Money in</small>${money(a)}</div><div class="out"><small>Money out</small>${money(b)}</div><div class="net"><small>Net</small>${money(a-b)}</div></div>`
    +`<div class="qa"><button class="b" onclick="pickCust('${today()}')">+ Payment</button><button class="b g" onclick="outForm('${today()}')">+ Money out</button></div>`
    +`<div class="cal">${cells}</div>`;
   if(S.cu.length)h+=`<div class="card tap" onclick="tab='pay';flt='due';draw()"><b>${pend.length} customers not fully paid for ${nm(month)}</b><div class="mu">${money(sum(pend,o=>o.x.rem))} pending. Tap to see who.</div></div>`;
   else h+='<div class="card"><b>Get started</b><p class="mu">Open More to add your packages, then Customers to paste your Excel list.</p></div>';
   const ck=Object.keys(cats);
-  if(ck.length)h+='<div class="card"><b>Money out in '+nm(month)+'</b>'+ck.map(k=>`<div class="row"><div class="gr">${esc(k)}</div><b>${money(cats[k])}</b></div>`).join('')+'</div>';
+  if(ck.length)h+='<div class="card"><b>Money out in '+nm(month)+'</b>'+ck.map(k=>`<div class="row"><div class="gr">${esc(k)}</div><b>${money(cats[k])}</b></div>`).join('')+'<div class="qa" style="margin-top:8px"><button class="b s g" onclick="outHist()">Money out history</button></div></div>';
+  else h+='<div class="qa"><button class="b s g" onclick="outHist()">Money out history</button></div>';
   return h;
 }
 function dayOpen(ds){
   const fe=calFin(ds),ps=S.pay.filter(p=>p.date===ds),os=S.out.filter(o=>o.date===ds),a=sum(ps,p=>p.amt)+sum(fe.filter(e=>e.sign>0),e=>e.amt),b=sum(os,o=>o.amt)+sum(fe.filter(e=>e.sign<0),e=>e.amt);
   modal(`<h3>${new Date(ds+'T00:00').toLocaleDateString('en',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h3><div class="sum"><div class="in"><small>In</small>${money(a)}</div><div class="out"><small>Out</small>${money(b)}</div><div class="net"><small>Net</small>${money(a-b)}</div></div>`
    +(ps.length||os.length||fe.length?'<div class="card">':'<p class="mu">Nothing recorded on this day.</p>')
-   +ps.map(p=>`<div class="row"><div class="gr"><b>${esc(p.name)}</b><small>${esc(p.method)} · for ${nm(p.m)}</small></div><b class="ok">+${money(p.amt)}</b><button class="b s g" onclick="showReceipt('${p.id}')">Receipt</button></div>`).join('')
-   +os.map(o=>`<div class="row"><div class="gr"><b>${esc(o.cat)}</b><small>${esc(o.note)}</small></div><b style="color:var(--out)">−${money(o.amt)}</b><button class="b s d" onclick="delOut('${o.id}','${ds}')">Delete</button></div>`).join('')
+   +ps.map(p=>`<div class="row"><div class="gr"><b>${esc(p.name)}</b><small>${esc(p.method)} · for ${esc(payFor(p))}</small></div><b class="ok">+${money(p.amt)}</b><button class="b s g" onclick="showReceipt('${p.id}')">Receipt</button></div>`).join('')
+   +os.map(o=>`<div class="row"><div class="gr"><b>${esc(o.title||FIN.outCat(o))}</b><small><span class="pill">${esc(FIN.outCat(o))}</span> ${esc(o.method||'Cash')}${o.acct==='pers'?' · Personal':''}${o.note?' · '+esc(o.note):''}</small></div><b style="color:var(--out)">−${money(o.amt)}</b><button class="b s g" onclick="outForm('${ds}','${o.id}')">Edit</button><button class="b s d" onclick="delOut('${o.id}','${ds}')">Delete</button></div>`).join('')
    +fe.map(e=>`<div class="row"><div class="gr"><b>${esc(e.cat||e.cls)}</b><small>${esc(e.label)} · ${esc(e.method)}</small></div><b style="color:var(--${e.sign>0?'in':'out'})">${e.sign>0?'+':'−'}${money(e.amt)}</b></div>`).join('')
    +(ps.length||os.length||fe.length?'</div>':'')
    +`<div class="qa"><button class="b" onclick="pickCust('${ds}')">+ Payment</button><button class="b g" onclick="outForm('${ds}')">+ Money out</button></div><div class="r"><button class="b g" onclick="closeM()">Close</button></div>`);
@@ -376,43 +377,125 @@ function pickCust(ds){
   modal(`<h3>Who paid?</h3><input placeholder="Search name, address or phone" oninput="$('#pl').innerHTML=plist(this.value)"><div class="card" id="pl">${plist('')}</div><div class="r"><button class="b g" onclick="closeM()">Cancel</button></div>`);
 }
 function plist(s){
-  return filt(S.cu,s).slice(0,30).map(c=>{const x=FIN.monthStatus(S,c,ym(pd));return `<div class="row"><span class="av">${esc((c.name||'?')[0])}</span><div class="gr"><b>${esc(c.name)}</b><small>${esc(c.address||'')}</small><small>${esc((pkOf(c.pk)||{}).name||'')} · ${money(priceOf(c))}${x.status==='partial'?' · still owes '+money(x.rem):''}</small></div>${x.status==='paid'?'<span class="ok">Paid</span>':`<button class="b s" onclick="payForm('${c.id}','${pd}')">Select</button>`}</div>`}).join('')||'<p class="mu">No match.</p>';
+  return filt(S.cu,s).slice(0,30).map(c=>{const x=FIN.monthStatus(S,c,ym(pd));return `<div class="row"><span class="av">${esc((c.name||'?')[0])}</span><div class="gr"><b>${esc(c.name)}</b><small>${esc(c.address||'')}</small><small>${esc((pkOf(c.pk)||{}).name||'')} · ${money(priceOf(c))}${x.status==='partial'?' · still owes '+money(x.rem):''}</small></div>${x.status==='paid'?'<span class="ok">Paid</span>':`${x.status==='inactive'?'<span class="tag">Not billed</span> ':''}<button class="b s" onclick="payForm('${c.id}','${pd}')">Select</button>`}</div>`}).join('')||'<p class="mu">No match.</p>';
 }
-function outForm(ds){
-  const cats=[...new Set(['Sent to company','Home investment','Other expense',...S.out.map(o=>o.cat)])];
-  modal(`<h3>Money out</h3><label>Type<input id="o1" list="cats" placeholder="Sent to company"><datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label><label>Amount<input id="o2" type="number" inputmode="decimal"></label><label>Date<input id="o3" type="date" value="${ds}"></label><label>Note (optional)<input id="o4"></label><div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveOut()">Save</button></div>`);
+const OUT_METHODS=['Cash','Bank transfer','JazzCash','EasyPaisa','Other'];
+function outCatList(){
+  const cu=S.fin.filter(x=>x.kind==='cat'&&x.scope==='out').map(c=>[c.name,c.acct==='pers'?'pers':'biz',c.acct==='pers'?(c.grp||'personal'):'bizexp']);
+  return{def:FIN.OUT_CATS,custom:cu,sp:FIN.OUT_SPECIAL};
 }
-function saveOut(){
-  const cat=$('#o1').value.trim(),amt=Number($('#o2').value),d=$('#o3').value||today();
-  if(!cat||!(amt>0)){toast('Enter the type and amount');return}
-  put('out',{id:uid(),cat,amt,date:d,note:$('#o4').value.trim()});
-  month=ym(d);draw();dayOpen(d);
+const outInfo=n=>{const k=outCatList();return[...k.def,...k.custom,...k.sp].find(x=>x[0]===n)||[n,'biz',FIN.legacyClass({cat:n})]};
+function outCatChange(){
+  const v=$('#o1').value,i=outInfo(v),sp=FIN.OUT_SPECIAL.some(x=>x[0]===v);
+  $('#o5').value=i[1];$('#o5').disabled=sp;
+  $('#oh').textContent=v==='Sent to company'?'Counted as a company payment.':v==='Home investment'?'Moves money from the business to your personal account. It is not counted as spending.':'';
+}
+function outForm(ds,id){
+  const o=S.out.find(x=>x.id===id),k=outCatList(),cur=o?(o.cat||''):'';
+  const known=[...k.def,...k.custom,...k.sp].map(x=>x[0]);
+  const opt=n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(n)}</option>`;
+  const old=o&&!known.includes(cur)?`<optgroup label="Earlier entries"><option value="${esc(cur)}" selected>${esc(FIN.outCat(o))}</option></optgroup>`:'';
+  const acct=o?(o.acct==='pers'?'pers':'biz'):'biz';
+  modal(`<h3>${o?'Edit':''} Money out</h3><label>Title (optional)<input id="o6" value="${esc(o?o.title||'':'')}" placeholder="For example Petrol for bike"></label>`
+   +`<label>Category<select id="o1" onchange="outCatChange()">${o?'':'<option value="">Choose a category</option>'}${old}<optgroup label="Expense categories">${k.def.map(x=>opt(x[0])).join('')}</optgroup>${k.custom.length?`<optgroup label="My categories">${k.custom.map(x=>opt(x[0])).join('')}</optgroup>`:''}<optgroup label="Company and transfers">${k.sp.map(x=>opt(x[0])).join('')}</optgroup></select></label>`
+   +`<label>Amount<input id="o2" type="number" inputmode="decimal" value="${o?o.amt:''}"></label><label>Date<input id="o3" type="date" value="${o?o.date:ds}"></label>`
+   +`<label>Paid from<select id="o5"><option value="biz"${acct==='biz'?' selected':''}>Business account</option><option value="pers"${acct==='pers'?' selected':''}>Personal account</option></select></label><p class="hint" id="oh"></p>`
+   +`<label>Payment method<select id="o7">${OUT_METHODS.map(m=>`<option${m===(o&&o.method||'Cash')?' selected':''}>${m}</option>`).join('')}</select></label><label>Description (optional)<input id="o4" value="${esc(o?o.note||'':'')}"></label>`
+   +`<div class="r"><button class="b g" onclick="catMgr('out')">Categories</button><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveOut('${id||''}')">Save</button></div>`);
+  if(o&&known.includes(cur))outCatChange();else if(o){$('#o5').value=acct}
+}
+function saveOut(id){
+  const cat=$('#o1').value.trim(),amt=Number($('#o2').value),d=$('#o3').value||today(),old=S.out.find(x=>x.id===id);
+  if(!cat&&!(old&&!String(old.cat||'').trim())){toast('Choose a category');return}
+  if(!FIN.validAmt(amt)){toast('Enter an amount more than zero');return}
+  if(!FIN.validDate(d,today())){toast('Enter a valid date');return}
+  const i=outInfo(cat||(old&&old.cat)||''),sp=FIN.OUT_SPECIAL.some(x=>x[0]===cat),acct=sp?'biz':$('#o5').value;
+  let cls;if(sp)cls=i[2];else if(acct==='pers')cls=(i[1]==='pers'&&(i[2]==='house'||i[2]==='personal'))?i[2]:(/grocer|household|bill/i.test(cat)?'house':'personal');else cls='bizexp';
+  if(!once('out|'+cat+'|'+amt+'|'+d+'|'+(id||'new')+'|'+$('#o6').value))return;
+  const rec=Object.assign({},old||{},{id:old?old.id:uid(),cat:cat||(old?old.cat:''),amt,date:d,note:$('#o4').value.trim(),title:$('#o6').value.trim(),method:$('#o7').value,acct,cls,v:2});
+  rec[old?'up':'ts']=Date.now();
+  put('out',rec);
+  month=ym(d);closeM();draw();dayOpen(d);
+}
+/* Money out history: every deducted payment with its category, filtered by dates and category. */
+let oh={from:'',to:'',cat:'',preset:'month'};
+function ohPreset(p){
+  const m=curM();oh.preset=p;
+  if(p==='month'){oh.from=m+'-01';oh.to=FIN.monthEnd(m)}
+  else if(p==='last'){const l=FIN.addMonths(m,-1);oh.from=l+'-01';oh.to=FIN.monthEnd(l)}
+  else if(p==='year'){oh.from=m.slice(0,4)+'-01-01';oh.to=m.slice(0,4)+'-12-31'}
+  else if(p==='all'){oh.from='';oh.to=''}
+}
+function outHist(){if(!oh.from&&oh.preset==='month')ohPreset('month');modal(`<h3>Money out history</h3><div id="ohb"></div><div class="r"><button class="b g" onclick="catMgr('out')">Categories</button><button class="b g" onclick="closeM()">Close</button></div>`);ohDraw()}
+function ohDraw(){
+  const E=FIN.flows(S).filter(e=>e.sign<0).sort((a,b)=>b.date.localeCompare(a.date));
+  const cats=[...new Set([...FIN.OUT_CATS.map(x=>x[0]),...FIN.OUT_SPECIAL.map(x=>x[0]),...outCatList().custom.map(x=>x[0]),...E.map(e=>e.cat).filter(Boolean)])];
+  const L=E.filter(e=>(!oh.from||e.date>=oh.from)&&(!oh.to||e.date<=oh.to)&&(!oh.cat||e.cat===oh.cat));
+  const by={};L.forEach(e=>by[e.cat||'Other']=(by[e.cat||'Other']||0)+e.amt);
+  const P=[['month','This month'],['last','Last month'],['year','This year'],['all','All']];
+  $('#ohb').innerHTML=`<div class="scrollx">${P.map(p=>`<button class="chip ${oh.preset===p[0]?'on':''}" onclick="ohPreset('${p[0]}');ohDraw()">${p[1]}</button>`).join('')}</div>`
+   +`<div class="qa"><label>From<input type="date" value="${oh.from}" onchange="oh.from=this.value;oh.preset='x';ohDraw()"></label><label>To<input type="date" value="${oh.to}" onchange="oh.to=this.value;oh.preset='x';ohDraw()"></label></div>`
+   +`<label>Category<select onchange="oh.cat=this.value;ohDraw()"><option value="">All categories</option>${cats.map(c=>`<option value="${esc(c)}"${oh.cat===c?' selected':''}>${esc(c)}</option>`).join('')}</select></label>`
+   +`<div class="sum"><div class="out"><small>Total out</small>${money(sum(L,e=>e.amt))}</div><div class="net"><small>Entries</small>${L.length}</div></div>`
+   +(Object.keys(by).length>1?`<div class="card">${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="row"><div class="gr">${esc(k)}</div><b>${money(v)}</b></div>`).join('')}</div>`:'')
+   +`<div class="card" style="max-height:34vh;overflow:auto">${L.map(e=>`<div class="row"><div class="gr"><b>${esc(e.label||e.cat)}</b><small><span class="pill">${esc(e.cat||'Other')}</span> ${fdate?fdate(e.date):e.date} · ${esc(e.method)}</small></div><b style="color:var(--out)">−${money(e.amt)}</b>${e.rid?`<button class="b s g" onclick="outForm('${e.date}','${e.rid}')">Edit</button>`:''}</div>`).join('')||'<p class="mu">Nothing in this period.</p>'}</div>`;
 }
 function delOut(id,ds){const o=S.out.find(x=>x.id===id);ask('Delete '+o.cat+' of '+money(o.amt)+'?',()=>{del('out',id);draw();dayOpen(ds)})}
 
 /* Payments */
 function lstPay(){
-  return filt(S.cu,q).map(c=>({c,x:FIN.monthStatus(S,c,month)})).filter(o=>flt==='all'||(flt==='due'&&o.x.status!=='paid')||o.x.status===flt).map(({c,x})=>{
-    const ps=S.pay.filter(p=>p.cid===c.id&&p.m===month&&p.kind!=='arrears');
+  return filt(S.cu.filter(c=>FIN.billable(S,c,month)),q).map(c=>({c,x:FIN.monthStatus(S,c,month)})).filter(o=>flt==='all'||(flt==='due'&&(o.x.status==='unpaid'||o.x.status==='partial'))||o.x.status===flt).map(({c,x})=>{
+    const ps=FIN.paysFor(S,c.id,month);
     const lp=ps.slice().sort((a,b)=>(a.ts||0)-(b.ts||0)||String(a.date).localeCompare(String(b.date))).pop(),rb=lp?`<button class="b s" onclick="showReceipt('${lp.id}')">Generate receipt</button>`:'';
     return `<div class="row"><span class="av">${esc((c.name||'?')[0])}</span><div class="gr"><b>${esc(c.name)}</b> ${x.status==='partial'?'<span class="pill partial">Partial</span>':''}<small>${esc(c.address||'')}</small><small>${esc((pkOf(c.pk)||{}).name||'No package')} · ${money(priceOf(c))}${x.status==='partial'?' · received '+money(x.rec)+' · owes '+money(x.rem):''}</small></div>`
     +(x.status==='paid'?rb+(ps.length===1?`<button class="b s d" onclick="undoPay('${ps[0].id}')">Undo</button>`:`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`)
        :rb+`${ps.length?`<button class="b s g" onclick="custHist('${c.id}')">Payments</button>`:`<button class="b s g" onclick="remind('${c.id}')">Remind</button>`}<button class="b s" onclick="payForm('${c.id}','${today()}','${month}')">${x.status==='partial'?'Receive more':'Received'}</button>`)+'</div>'}).join('')||'<p class="mu">No customers to show.</p>';
 }
 function vPay(){
-  const rows=S.cu.map(c=>({c,x:FIN.monthStatus(S,c,month)})),mp=S.pay.filter(p=>p.m===month&&p.kind!=='arrears');
-  return monthNav()+`<div class="sum"><div class="in"><small>Collected</small>${money(sum(mp,p=>p.amt))}</div><div class="net"><small>Paid</small>${rows.filter(o=>o.x.status==='paid').length} of ${S.cu.length}</div><div class="out"><small>Pending</small>${money(sum(rows,o=>o.x.rem))}</div></div>`
+  const rows=S.cu.filter(c=>FIN.billable(S,c,month)).map(c=>({c,x:FIN.monthStatus(S,c,month)})),got=sum(S.pay.filter(p=>p.kind!=='arrears'),p=>sum(FIN.allocs(p).filter(a=>a.m===month),a=>a.amt));
+  return monthNav()+`<div class="sum"><div class="in"><small>Collected</small>${money(got)}</div><div class="net"><small>Paid</small>${rows.filter(o=>o.x.status==='paid').length} of ${rows.length}</div><div class="out"><small>Pending</small>${money(sum(rows,o=>o.x.rem))}</div></div>`
    +`<div class="bar"><input placeholder="Search name, address or phone" value="${esc(q)}" oninput="q=this.value;$('#lst').innerHTML=lstPay()"></div><div class="scrollx">${[['all','All'],['due','Not fully paid'],['partial','Partial'],['paid','Paid']].map(f=>`<button class="chip ${flt===f[0]?'on':''}" onclick="flt='${f[0]}';draw()">${f[1]}</button>`).join('')}</div><div class="card" id="lst">${lstPay()}</div>`;
 }
-function payCalc(cid){
-  const c=S.cu.find(x=>x.id===cid),tw=$('#a5')?$('#a5').value:'month',m=$('#a4').value,x=FIN.monthStatus(S,c,m),ar=FIN.arrearsLeft(S,c);
-  $('#pfs').innerHTML=tw==='arrears'?`<div><small>Previous balance</small>${money(ar)}</div><div><small>Paying now</small>${money(Number($('#a1').value)||0)}</div><div><small>Left after</small>${money(Math.max(0,ar-(Number($('#a1').value)||0)))}</div>`:`<div><small>Month bill</small>${money(x.due)}</div><div><small>Received</small>${money(x.rec)}</div><div><small>Remaining</small>${money(x.rem)}</div>`;
-  if(document.activeElement!==$('#a1'))$('#a1').value=tw==='arrears'?ar:(x.status==='paid'?'':(x.rec>0?x.rem:x.due));
+let pfX={};
+function pfCalc(){
+  const c=S.cu.find(x=>x.id===pfX.cid),tw=($('#a5')||{}).value||'month',ar=FIN.arrearsLeft(S,c),inp=$('#a1');
+  if(tw==='arrears'){
+    $('#pmw').hidden=true;const v=Number(inp.value)||0;
+    $('#pfs').innerHTML=`<div><small>Previous balance</small>${money(ar)}</div><div><small>Paying now</small>${money(v)}</div><div><small>Left after</small>${money(Math.max(0,ar-v))}</div>`;
+    $('#pal').innerHTML='';if(!pfX.manual)inp.value=ar;return;
+  }
+  $('#pmw').hidden=false;
+  const months=[...pfX.sel],L=months.map(m=>FIN.monthStatus(S,c,m)),need=sum(L,x=>x.rem);
+  if(!pfX.manual)inp.value=need>0?need:'';
+  const v=Number(inp.value)||0,al=FIN.allocate(S,c,months,v);
+  $('#pfs').innerHTML=`<div><small>Selected months</small>${money(need)}</div><div><small>Paying now</small>${money(v)}</div><div><small>Left after</small>${money(al.err?Math.max(0,need-v):al.bal)}</div>`;
+  $('#pal').innerHTML=al.err==='over'?`<p class="hint" style="color:var(--out)">This is more than the selected months need (${money(need)}). Select another month or lower the amount.</p>`
+    :al.allocs.length?`<div class="card" style="margin:6px 0">${al.allocs.map(a=>{const x=FIN.monthStatus(S,c,a.m);return`<div class="row"><div class="gr">${nm(a.m)}</div><b>${money(a.amt)}</b>${a.amt<x.rem-1e-9?'<span class="pill partial">Part</span>':''}</div>`}).join('')}</div>`:'';
+}
+function pfRows(){
+  const c=S.cu.find(x=>x.id===pfX.cid),cur=curM(),items=FIN.eligibleMonths(S,c,cur,pfX.extra,3);
+  pfX.sel=new Set([...pfX.sel].filter(m=>items.some(x=>x.m===m)));
+  $('#pmo').innerHTML=items.map(x=>`<label class="mrow"><input type="checkbox" ${pfX.sel.has(x.m)?'checked':''} onchange="pfTog('${x.m}',this.checked)"><span class="gr"><b>${nm(x.m)}</b>${x.m>cur?' <span class="tag">Advance</span>':''}${x.status==='partial'?'<small>Already paid '+money(x.rec)+'</small>':''}</span><b>${money(x.rem)}</b></label>`).join('')||'<p class="mu">No unpaid months. Use the box below to pick any month.</p>';
+}
+function pfTog(m,on){on?pfX.sel.add(m):pfX.sel.delete(m);pfX.manual=false;pfCalc()}
+function pfAdd(){
+  const c=S.cu.find(x=>x.id===pfX.cid),m=$('#pa').value;if(!m)return;
+  const x=FIN.monthStatus(S,c,m);
+  if(x.status==='paid'){toast(nm(m)+' is already fully paid');return}
+  if(x.status==='inactive'){toast('Billing is off for '+nm(m)+' because the customer is deactivated');return}
+  pfX.extra.push(m);pfX.sel.add(m);pfX.manual=false;pfRows();pfCalc();
 }
 function payForm(cid,date,fm){
-  const c=S.cu.find(x=>x.id===cid),ar=FIN.arrearsLeft(S,c);
-  modal(`<h3>${esc(c.name)}</h3><p class="mu" style="margin:-4px 0 6px">${esc(c.address||'')}${c.address?' · ':''}${esc((pkOf(c.pk)||{}).name||'No package')}</p><div class="mini" id="pfs"></div>${ar>0?`<label>Payment is for<select id="a5" onchange="payCalc('${cid}')"><option value="month">This month's bill</option><option value="arrears">Previous balance (${money(ar)})</option></select></label>`:''}<label>Amount<input id="a1" type="number" inputmode="decimal" oninput="payCalc('${cid}')"></label><label>Bill for month<input id="a4" type="month" value="${fm||ym(date)}" onchange="payCalc('${cid}')"></label><label>Date received<input id="a2" type="date" value="${date}"></label><label>Method<select id="a3"><option>Cash</option><option>Bank transfer</option><option>JazzCash</option><option>EasyPaisa</option><option>Other</option></select></label><p class="hint">You can enter less than the bill. The rest stays outstanding and carries forward.</p><div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="savePay('${cid}')">Save and generate receipt</button></div>`);
-  payCalc(cid);
+  const c=S.cu.find(x=>x.id===cid),ar=FIN.arrearsLeft(S,c),cur=curM();
+  pfX={cid,extra:fm?[fm]:[],sel:new Set(),manual:false};
+  const items=FIN.eligibleMonths(S,c,cur,pfX.extra,3),first=(fm&&items.find(x=>x.m===fm))||items.find(x=>x.m<=cur)||items[0];
+  if(first)pfX.sel.add(first.m);
+  const st=FIN.statusOf(c,cur);
+  modal(`<h3>${esc(c.name)}</h3><p class="mu" style="margin:-4px 0 6px">${esc(c.address||'')}${c.address?' · ':''}${esc((pkOf(c.pk)||{}).name||'No package')} · ${money(priceOf(c))} a month${st.state==='inactive'?' · <span class="tag">Deactivated</span>':''}</p><div class="mini" id="pfs"></div>`
+   +(ar>0?`<label>Payment is for<select id="a5" onchange="pfX.manual=false;pfCalc()"><option value="month">Billing months</option><option value="arrears">Previous balance (${money(ar)})</option></select></label>`:'')
+   +`<div id="pmw"><p class="small" style="margin:6px 0 2px">Tick the months this payment covers.</p><div class="card" id="pmo"></div><div class="qa"><input id="pa" type="month" aria-label="Other month"><button class="b s g" onclick="pfAdd()">Add other month</button></div></div><div id="pal"></div>`
+   +`<label>Amount received<input id="a1" type="number" inputmode="decimal" oninput="pfX.manual=true;pfCalc()"></label><label>Date received<input id="a2" type="date" value="${date}"></label><label>Method<select id="a3"><option>Cash</option><option>Bank transfer</option><option>JazzCash</option><option>EasyPaisa</option><option>Other</option></select></label><p class="hint">One payment is saved once on the day received. The amount is shared across the ticked months, oldest first. You can enter less and the rest stays outstanding.</p><div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="savePay('${cid}')">Save payment</button></div>`);
+  pfRows();pfCalc();
 }
 function nextNo(){
   const pre=(S.set.biz.replace(/[^A-Za-z]/g,'').slice(0,2).toUpperCase()||'RC');
@@ -420,30 +503,33 @@ function nextNo(){
   return pre+'-'+String(mx+1).padStart(4,'0');
 }
 function savePay(cid){
-  const c=S.cu.find(x=>x.id===cid),amt=Number($('#a1').value),m=$('#a4').value,d=$('#a2').value||today(),tw=($('#a5')||{}).value||'month';
-  if(!FIN.validAmt(amt)||!m){toast('Enter the amount and month');return}
+  const c=S.cu.find(x=>x.id===cid),amt=Number($('#a1').value),d=$('#a2').value||today(),tw=($('#a5')||{}).value||'month';
+  if(!FIN.validAmt(amt)){toast('Enter the amount');return}
   if(!FIN.validDate(d,today())){toast('Enter a valid date');return}
-  const base={v:2,cid,m,amt,date:d,method:$('#a3').value,no:nextNo(),name:c.name,addr:c.address||'',ph:c.phone,pkn:(pkOf(c.pk)||{}).name||'',ts:Date.now()};
-  let p;
+  const base={v:2,cid,amt,date:d,method:$('#a3').value,no:nextNo(),name:c.name,addr:c.address||'',ph:c.phone,pkn:(pkOf(c.pk)||{}).name||'',ts:Date.now()};
+  let p,key;
   if(tw==='arrears'){
     const ar=FIN.arrearsLeft(S,c);if(amt>ar){toast('The previous balance is only '+money(ar));return}
-    p=Object.assign(base,{id:cid+'_arr_'+uid().slice(0,5),kind:'arrears',due:ar,bal:ar-amt});
+    p=Object.assign(base,{m:ym(d),id:cid+'_arr_'+uid().slice(0,5),kind:'arrears',due:ar,bal:ar-amt});key='arr';
   }else{
-    const x=FIN.monthStatus(S,c,m);
-    if(x.status==='paid'){toast('Already fully paid for '+nm(m));return}
-    if(amt>x.rem&&x.rec>0){toast('Only '+money(x.rem)+' is left for '+nm(m));return}
-    p=Object.assign(base,{id:cid+'_'+m+'_'+uid().slice(0,5),due:x.due,bal:Math.max(0,x.due-x.rec-amt)});
+    const months=[...pfX.sel];if(!months.length){toast('Tick at least one month');return}
+    const al=FIN.allocate(S,c,months,amt);
+    if(al.err==='none'){toast('The ticked months are already paid');return}
+    if(al.err==='over'){toast('That is more than the ticked months need ('+money(al.need)+')');return}
+    p=Object.assign(base,{m:al.allocs[0].m,alloc:al.allocs,id:cid+'_'+al.allocs[0].m+'_'+uid().slice(0,5),due:al.due,bal:al.bal});key=months.join(',');
   }
-  if(!once('pay|'+cid+'|'+m+'|'+amt+'|'+d+'|'+tw))return;
+  if(!once('pay|'+cid+'|'+key+'|'+amt+'|'+d))return;
   put('pay',p);closeM();draw();toast('Payment saved. Tap Generate receipt if you need a slip');
 }
-function undoPay(id){const p=S.pay.find(x=>x.id===id);ask('Remove the payment of '+money(p.amt)+' from '+p.name+'?',()=>{del('pay',id);draw()})}
+function undoPay(id){const p=S.pay.find(x=>x.id===id);ask('Remove the payment of '+money(p.amt)+' from '+p.name+(FIN.allocs(p).length>1?' (covers '+payFor(p)+')':'')+'?',()=>{del('pay',id);draw()})}
+const payFor=p=>{if(p.kind==='arrears')return'Previous balance';const a=FIN.allocs(p);return a.length>1?a.map(x=>nm(x.m)).join(', '):nm(a[0]?a[0].m:p.m)};
+const curM=()=>ym(today());
 function wa(ph,text){
   let d=String(ph||'').replace(/\D/g,'');
   if(d.startsWith('00'))d=d.slice(2);else if(d[0]==='0')d=S.set.cc+d.slice(1);
   return 'https://wa.me/'+d+'?text='+encodeURIComponent(text);
 }
-const rtext=p=>`*${S.set.biz}* – Payment receipt\nReceipt no: ${p.no}\nCustomer: ${p.name}\n${addrOf(p)?'Address: '+addrOf(p)+'\n':''}${p.pkn?'Package: '+p.pkn+'\n':''}For: ${p.kind==='arrears'?'Previous balance':nm(p.m)}\nAmount received: ${money(p.amt)}\n${p.v&&p.due!=null?(p.kind==='arrears'?'':'Month bill: '+money(p.due)+'\n')+'Balance remaining: '+money(p.bal||0)+'\n':''}Date: ${p.date}\nThank you for your payment.`;
+const rtext=p=>`*${S.set.biz}* – Payment receipt\nReceipt no: ${p.no}\nCustomer: ${p.name}\n${addrOf(p)?'Address: '+addrOf(p)+'\n':''}${p.pkn?'Package: '+p.pkn+'\n':''}For: ${payFor(p)}\nAmount received: ${money(p.amt)}\n${p.v&&p.due!=null?(p.kind==='arrears'?'':(FIN.allocs(p).length>1?'Total bill: ':'Month bill: ')+money(p.due)+'\n')+'Balance remaining: '+money(p.bal||0)+'\n':''}Date: ${p.date}\nThank you for your payment.`;
 function wrapT(x,t,w,max){
   const words=String(t).split(/\s+/),L=[];let cur='';
   for(const wd of words){const tt2=cur?cur+' '+wd:wd;if(x.measureText(tt2).width>w&&cur){L.push(cur);cur=wd}else cur=tt2}
@@ -454,10 +540,10 @@ function wrapT(x,t,w,max){
 function rcCanvas(p){
   const W=720,FD='Sora,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',FB='"DM Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   const c=document.createElement('canvas'),x=c.getContext('2d');
-  const rows=[['Customer',p.name||'-'],['Address',addrOf(p)||'-'],['Package',p.pkn||'-'],['Bill for',p.kind==='arrears'?'Previous balance':nm(p.m)],['Received on',p.date],['Method',p.method]];
-  if(p.v&&p.due!=null){if(p.kind!=='arrears')rows.splice(4,0,['Month bill',money(p.due)]);rows.push(['Balance remaining',money(p.bal||0)])}
+  const rows=[['Customer',p.name||'-'],['Address',addrOf(p)||'-'],['Package',p.pkn||'-'],['Bill for',payFor(p)],['Received on',p.date],['Method',p.method]];
+  if(p.v&&p.due!=null){if(p.kind!=='arrears')rows.splice(4,0,[FIN.allocs(p).length>1?'Total bill':'Month bill',money(p.due)]);rows.push(['Balance remaining',money(p.bal||0)])}
   x.font='600 27px '+FB;
-  rows.forEach(r=>{r.L=r[0]==='Address'?wrapT(x,r[1],400,2):[r[1]]});
+  rows.forEach(r=>{r.L=(r[0]==='Address'||r[0]==='Bill for')?wrapT(x,r[1],400,3):[r[1]]});
   const rowsH=sum(rows,r=>76+(r.L.length-1)*34);
   const top=170,amtY=top+36,rowsY=amtY+150+34,H=rowsY+rowsH+(S.set.contact?150:120);
   c.width=W;c.height=H;
@@ -527,15 +613,16 @@ function sortFn(a,b){
 }
 function sortBy(k){sd=sk===k?-sd:1;sk=k;draw()}
 const th=(k,l)=>`<button class="th${sk===k?' on':''}" onclick="sortBy('${k}')">${l}${sk===k?(sd>0?' ↑':' ↓'):''}</button>`;
+const stTag=c=>{const st=FIN.statusOf(c,curM());return st.state==='inactive'?' <span class="tag off">Deactivated</span>':st.sched?' <span class="tag">Stops '+esc(nm(st.sched))+'</span>':''};
 function lstCust(){
-  const L=filt(S.cu,q).sort(sortFn);
+  const cm=curM(),L=filt(S.cu,q).filter(c=>flt==='all'||(flt==='active'&&FIN.isActive(c,cm))||(flt==='off'&&!FIN.isActive(c,cm))).sort(sortFn);
   if(!L.length)return `<p class="mu pad">${S.cu.length?'No match.':'No customers yet. Use Paste from Excel or Add customer.'}</p>`;
   return `<div class="ct-head ct-row">${th('name','Name')}${th('address','Address')}${th('phone','Phone')}${th('package','Package')}${th('price','Price')}<span></span></div>`
    +L.map(c=>{const pk=pkOf(c.pk),custom=c.price!==''&&c.price!=null;
-     return `<div class="ct-row"><div class="c-name"><span class="av">${esc((c.name||'?')[0])}</span><b>${esc(c.name)}</b></div><div class="c-addr" data-l="Address">${esc(c.address||'—')}</div><div data-l="Phone">${esc(c.phone||'—')}</div><div data-l="Package">${esc(pk?pk.name:'No package')}</div><div data-l="Price">${money(priceOf(c))}${custom?' <span class="tag">Custom</span>':''}</div><div class="act"><button class="b s g" onclick="custForm('${c.id}')">Edit</button><button class="b s d" onclick="delCust('${c.id}')">Delete</button></div></div>`}).join('');
+     return `<div class="ct-row"><div class="c-name"><span class="av">${esc((c.name||'?')[0])}</span><b>${esc(c.name)}</b>${stTag(c)}</div><div class="c-addr" data-l="Address">${esc(c.address||'—')}</div><div data-l="Phone">${esc(c.phone||'—')}</div><div data-l="Package">${esc(pk?pk.name:'No package')}</div><div data-l="Price">${money(priceOf(c))}${custom?' <span class="tag">Custom</span>':''}</div><div class="act"><button class="b s g" onclick="custForm('${c.id}')">Edit</button><button class="b s g" onclick="custStatus('${c.id}')">${FIN.isActive(c,cm)?'Deactivate':'Reactivate'}</button><button class="b s d" onclick="delCust('${c.id}')">Delete</button></div></div>`}).join('');
 }
 function vCust(){
-  return `<div class="bar"><input placeholder="Search name, address or phone" value="${esc(q)}" oninput="q=this.value;$('#lst').innerHTML=lstCust()"></div><div class="qa"><button class="b" onclick="custForm()">Add customer</button><button class="b g" onclick="impForm()">Paste from Excel</button></div><div class="row" style="border:0"><span class="mu gr">${S.cu.length} customers</span>${S.cu.length?'<button class="b s d" onclick="delAll()">Delete all customers</button>':''}</div><div class="card ct" id="lst">${lstCust()}</div>`;
+  return `<div class="bar"><input placeholder="Search name, address or phone" value="${esc(q)}" oninput="q=this.value;$('#lst').innerHTML=lstCust()"></div><div class="qa"><button class="b" onclick="custForm()">Add customer</button><button class="b g" onclick="impForm()">Paste from Excel</button></div><div class="scrollx">${[['all','All'],['active','Active'],['off','Deactivated']].map(f=>`<button class="chip ${flt===f[0]?'on':''}" onclick="flt='${f[0]}';draw()">${f[1]}</button>`).join('')}</div><div class="row" style="border:0"><span class="mu gr">${S.cu.length} customers · ${FIN.activeCount(S,curM())} active · ${S.cu.length-FIN.activeCount(S,curM())} deactivated</span>${S.cu.length?'<button class="b s d" onclick="delAll()">Delete all customers</button>':''}</div><div class="card ct" id="lst">${lstCust()}</div>`;
 }
 function custForm(id){
   if(!S.pk.length){toast('Add a package first in More');return}
@@ -549,6 +636,41 @@ function saveCust(id){
   const old=S.cu.find(x=>x.id===id);
   put('cu',Object.assign({},old||{},o,{id:old?old.id:uid()}));
   closeM();draw();
+}
+/* Activate / deactivate changes billing only. It does not touch the customer's internet connection. */
+const firstOffMonth=d=>{const m=ym(d);return d.slice(8,10)==='01'?m:FIN.addMonths(m,1)};
+function stPrev(){const d=$('#st1').value;$('#stp').textContent=FIN.validDate(d)?'No monthly charge from '+nm(firstOffMonth(d))+'. Earlier unpaid months stay due.':'Pick a valid date.'}
+function custStatus(id){
+  const c=S.cu.find(x=>x.id===id),cm=curM(),st=FIN.statusOf(c,cm),sh=(c.sh||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const hist=`<h3 style="margin-top:14px">Status history</h3><div class="card"><div class="row"><div class="gr"><b>Activated</b><small>${c.since?'Billing since '+esc(nm(c.since)):'Customer added'}</small></div></div>${sh.map(h=>`<div class="row"><div class="gr"><b>${h.type==='deactivate'?'Deactivated':'Reactivated'}</b><small>${h.type==='deactivate'?'Effective '+esc(fdate(h.date))+' · no charge from '+esc(nm(h.month))+(h.to?' · planned to resume '+esc(nm(h.to)):''):'Billing resumes '+esc(nm(h.month))+' · recorded '+esc(fdate(h.date))}${h.note?' · '+esc(h.note):''}</small></div></div>`).join('')}</div>`;
+  let body;
+  if(st.state==='inactive'||st.sched){
+    body=`<p class="mu" style="margin:-4px 0 8px">${st.state==='inactive'?'Deactivated: no monthly charge from '+esc(nm(st.from))+(st.to?' until '+esc(nm(st.to)):'')+'.':'Billing stops from '+esc(nm(st.sched))+'.'}</p>`
+     +`<label>${st.state==='inactive'?'Resume billing from (month)':'Cancel the stop (month billing continues)'}<input id="st2" type="month" value="${st.state==='inactive'?cm:st.sched}"></label><label>Note (optional)<input id="st3"></label><p class="hint">Months in between are not charged. Anything already owed is kept.</p><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="doReact('${id}')">Reactivate</button></div>`;
+  }else{
+    body=`<p class="mu" style="margin:-4px 0 8px">Active. Deactivating stops monthly charges only. Nothing is deleted and nothing already owed is forgiven.</p><label>Effective date<input id="st1" type="date" value="${today()}" onchange="stPrev()"></label><p class="hint" id="stp"></p><label>Planned reactivation month (optional)<input id="st2" type="month"></label><label>Note (optional)<input id="st3"></label><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b d" onclick="doDeact('${id}')">Deactivate</button></div>`;
+  }
+  modal(`<h3>${esc(c.name)}</h3>${body}${hist}`);
+  if($('#st1'))stPrev();
+}
+function doDeact(id){
+  const c=S.cu.find(x=>x.id===id),d=$('#st1').value,to=$('#st2').value||'';
+  if(!FIN.validDate(d)){toast('Pick a valid date');return}
+  const from=firstOffMonth(d);
+  if(to&&to<=from){toast('Reactivation must be after '+nm(from));return}
+  if(!once('deact|'+id+'|'+d))return;
+  const off=[...(c.off||[]),{from,to}],sh=[...(c.sh||[]),{ts:Date.now(),type:'deactivate',date:d,month:from,to,note:$('#st3').value.trim()}];
+  put('cu',Object.assign({},c,{off,sh}));closeM();draw();toast('Deactivated. No charges from '+nm(from));
+}
+function doReact(id){
+  const c=S.cu.find(x=>x.id===id),m=$('#st2').value,cm=curM();
+  if(!m){toast('Pick the month billing resumes');return}
+  const off=(c.off||[]).map(r=>Object.assign({},r));
+  const cur=off.filter(r=>r.from&&(!r.to||cm<r.to)).sort((a,b)=>a.from.localeCompare(b.from))[0];
+  if(!cur){toast('This customer is already active');return}
+  if(m<=cur.from){off.splice(off.indexOf(cur),1)}else cur.to=m;
+  const sh=[...(c.sh||[]),{ts:Date.now(),type:'reactivate',date:today(),month:m,note:$('#st3').value.trim()}];
+  put('cu',Object.assign({},c,{off,sh}));closeM();draw();toast('Reactivated. Billing resumes '+nm(m));
 }
 function delCust(id){const c=S.cu.find(x=>x.id===id);ask('Delete '+c.name+'? Receipts already made are kept.',()=>{del('cu',id);draw()})}
 function delAll(){
@@ -623,10 +745,15 @@ function restore(){
   if(!o||!Array.isArray(o.pk)||!Array.isArray(o.cu)||!Array.isArray(o.pay)||!Array.isArray(o.out)){toast('That backup text is not valid');return}
   const fix=(L,f)=>L.filter(x=>x&&typeof x==='object').map(x=>Object.assign(f(x),{id:cid(x.id)}));
   const pk=fix(o.pk,x=>({name:String(x.name||''),price:Number(x.price)||0}));
-  const cu=fix(o.cu,x=>({name:String(x.name||''),address:String(x.address||''),phone:String(x.phone||''),pk:x.pk?cid(x.pk):'',price:x.price===''||x.price==null?'':Number(x.price),since:String(x.since||''),prevDue:Number(x.prevDue)||0}));
-  const pay=fix(o.pay,x=>({cid:cid(x.cid),m:String(x.m||''),amt:Number(x.amt)||0,date:String(x.date||today()),method:String(x.method||'Cash'),no:String(x.no||''),name:String(x.name||''),addr:String(x.addr||''),ph:String(x.ph||''),pkn:String(x.pkn||'')},x.v?{v:2,kind:x.kind==='arrears'?'arrears':'',due:Number(x.due)||0,bal:Number(x.bal)||0,ts:Number(x.ts)||0}:{}));
+  const opt=(x,k,f)=>x[k]!==undefined&&x[k]!==null?{[k]:f(x[k])}:{};
+  const cu=fix(o.cu,x=>Object.assign({name:String(x.name||''),address:String(x.address||''),phone:String(x.phone||''),pk:x.pk?cid(x.pk):'',price:x.price===''||x.price==null?'':Number(x.price),since:String(x.since||''),prevDue:Number(x.prevDue)||0},
+    opt(x,'off',v=>Array.isArray(v)?v.filter(r=>r&&r.from).map(r=>({from:String(r.from),to:String(r.to||'')})):[]),opt(x,'sh',v=>Array.isArray(v)?JSON.parse(JSON.stringify(v)):[])));
+  const pay=fix(o.pay,x=>Object.assign({cid:cid(x.cid),m:String(x.m||''),amt:Number(x.amt)||0,date:String(x.date||today()),method:String(x.method||'Cash'),no:String(x.no||''),name:String(x.name||''),addr:String(x.addr||''),ph:String(x.ph||''),pkn:String(x.pkn||'')},
+    x.v?{v:2,kind:x.kind==='arrears'?'arrears':'',due:Number(x.due)||0,bal:Number(x.bal)||0,ts:Number(x.ts)||0}:{},
+    Array.isArray(x.alloc)?{alloc:x.alloc.filter(a=>a&&a.m).map(a=>({m:String(a.m),amt:Number(a.amt)||0}))}:{}));
   const hasFin=Array.isArray(o.fin),fin=hasFin?o.fin.filter(x=>x&&typeof x==='object'&&x.kind).map(x=>JSON.parse(JSON.stringify(Object.assign({},x,{id:cid(x.id)})))):[];
-  const out=fix(o.out,x=>({cat:String(x.cat||'Other expense'),amt:Number(x.amt)||0,date:String(x.date||today()),note:String(x.note||'')}));
+  const out=fix(o.out,x=>Object.assign({cat:String(x.cat||'Other expense'),amt:Number(x.amt)||0,date:String(x.date||today()),note:String(x.note||'')},
+    opt(x,'title',String),opt(x,'method',String),opt(x,'acct',v=>v==='pers'?'pers':'biz'),opt(x,'cls',String),opt(x,'v',Number),opt(x,'ts',Number),opt(x,'up',Number)));
   const os=o.set||{},keep=k=>os[k]!==undefined?os[k]:S.set[k];
   const set=Object.assign({},DEF,{biz:String(os.biz||DEF.biz),cur:String(os.cur||DEF.cur),cc:String(os.cc||DEF.cc),contact:String(os.contact||''),trackFrom:String(keep('trackFrom')||''),accBiz:Number(keep('accBiz'))||0,accPers:Number(keep('accPers'))||0,accDate:String(keep('accDate')||'')});
   const total=pk.length+cu.length+pay.length+out.length+fin.length;
@@ -641,7 +768,7 @@ function restore(){
   }).then(()=>toast('Restored'));
 }
 function toExcel(){
-  tx=['Receipt\tDate\tMonth\tCustomer\tAddress\tPhone\tPackage\tAmount\tMethod'].concat(S.pay.map(p=>[p.no,p.date,p.m,p.name,addrOf(p),p.ph,p.pkn,p.amt,p.method].map(v=>String(v==null?'':v).replace(/[\t\r\n]+/g,' ')).join('\t'))).join('\n');
+  tx=['Receipt\tDate\tMonth\tCustomer\tAddress\tPhone\tPackage\tAmount\tMethod'].concat(S.pay.map(p=>[p.no,p.date,payFor(p),p.name,addrOf(p),p.ph,p.pkn,p.amt,p.method].map(v=>String(v==null?'':v).replace(/[\t\r\n]+/g,' ')).join('\t'))).join('\n');
   modal(`<h3>Payments for Excel</h3><p class="mu">Copy, then paste into an Excel sheet.</p><textarea rows="8" readonly onclick="this.select()">${esc(tx)}</textarea><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="copy(tx)">Copy</button></div>`);
 }
 function custExcel(){

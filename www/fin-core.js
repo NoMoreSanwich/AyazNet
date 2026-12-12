@@ -53,13 +53,46 @@ F.pkOf=(S,id)=>S.pk.find(p=>p.id===id);
 F.priceOf=(S,c)=>c.price!==''&&c.price!=null?num(c.price):num((F.pkOf(S,c.pk)||{}).price);
 /* A payment written by the original app has no "v" field. It marked the whole month as paid, whatever the amount. */
 F.legacyPaid=(S,cid,m)=>S.pay.some(p=>p.cid===cid&&p.m===m&&!p.v&&p.kind!=='arrears');
-F.received=(S,cid,m)=>sum(S.pay.filter(p=>p.cid===cid&&p.m===m&&p.kind!=='arrears'),p=>num(p.amt));
+/* One payment = one cash receipt. A payment that covers several months carries alloc:[{m,amt}] that says how the money is split between billing months.
+   Older payments have no alloc, so they count fully toward their own month p.m. Cash reports use p.amt once, allocations are only used for billing status. */
+F.allocs=p=>p.kind==='arrears'?[]:(Array.isArray(p.alloc)&&p.alloc.length?p.alloc.map(a=>({m:a.m,amt:num(a.amt)})):[{m:p.m,amt:num(p.amt)}]);
+F.paysFor=(S,cid,m)=>S.pay.filter(p=>p.cid===cid&&F.allocs(p).some(a=>a.m===m));
+F.received=(S,cid,m)=>sum(S.pay.filter(p=>p.cid===cid),p=>sum(F.allocs(p).filter(a=>a.m===m),a=>a.amt));
+/* Activation. c.off = list of no-billing periods {from,to}: first month with no charge, and the month billing resumes ('' = still off). */
+F.offPeriods=c=>Array.isArray(c.off)?c.off:[];
+F.isActive=(c,m)=>!F.offPeriods(c).some(r=>r.from&&m>=r.from&&(!r.to||m<r.to));
+F.activeNow=(c,curM)=>F.isActive(c,curM);
+F.billable=(S,c,m)=>F.isActive(c,m)||F.received(S,c.id,m)>0||F.legacyPaid(S,c.id,m);
+F.statusOf=(c,curM)=>{
+  if(!F.isActive(c,curM)){const r=F.offPeriods(c).find(r=>r.from&&curM>=r.from&&(!r.to||curM<r.to));return{state:'inactive',from:r&&r.from,to:r&&r.to}}
+  const nx=F.offPeriods(c).filter(r=>r.from&&r.from>curM).sort((a,b)=>a.from.localeCompare(b.from))[0];
+  return nx?{state:'active',sched:nx.from}:{state:'active'};
+};
 F.monthStatus=(S,c,m)=>{
-  const due=F.priceOf(S,c),rec=F.received(S,c.id,m);
-  if(F.legacyPaid(S,c.id,m))return{due,rec,rem:0,status:'paid',legacy:true};
+  const act=F.isActive(c,m),rec=F.received(S,c.id,m),due=act?F.priceOf(S,c):0;
+  if(F.legacyPaid(S,c.id,m))return{due:F.priceOf(S,c),rec,rem:0,status:'paid',legacy:true};
+  if(!act)return rec>0?{due:0,rec,rem:0,status:'paid',legacy:false,inactive:true}:{due:0,rec:0,rem:0,status:'inactive',legacy:false,inactive:true};
   const rem=Math.max(0,due-rec);
   return{due,rec,rem,status:rec>0&&rem===0?'paid':rec>0?'partial':'unpaid',legacy:false};
 };
+/* Months a customer can pay for: unpaid or partly paid months from the tracking start to this month, plus a few months ahead. Paid and no-billing months are left out. */
+F.eligibleMonths=(S,c,curM,extra,ahead)=>{
+  const tf=(S.set&&S.set.trackFrom)||curM,start=c.since&&c.since>tf?c.since:tf,set=new Set();
+  monthsBetween(start<=curM?start:curM,addMonths(curM,ahead==null?3:ahead)).forEach(m=>set.add(m));
+  (extra||[]).forEach(m=>m&&set.add(m));
+  return[...set].sort().map(m=>Object.assign({m},F.monthStatus(S,c,m))).filter(x=>x.status==='unpaid'||x.status==='partial');
+};
+/* Split one payment over the chosen months, oldest first. Returns the allocation, or an error if the amount is more than the months need. */
+F.allocate=(S,c,months,amt)=>{
+  const L=months.slice().sort().map(m=>Object.assign({m},F.monthStatus(S,c,m))).filter(x=>x.rem>0);
+  const need=sum(L,x=>x.rem),due=sum(L,x=>x.due);
+  if(!L.length)return{err:'none',allocs:[],need:0,due:0,bal:0};
+  if(amt>need+1e-9)return{err:'over',allocs:[],need,due,bal:0};
+  let left=amt;const allocs=[];
+  for(const x of L){if(left<=0)break;const a=Math.min(left,x.rem);allocs.push({m:x.m,amt:a});left-=a}
+  return{err:null,allocs,need,due,bal:Math.max(0,need-amt)};
+};
+F.activeCount=(S,curM)=>S.cu.filter(c=>F.isActive(c,curM)).length;
 F.arrearsLeft=(S,c)=>Math.max(0,num(c.prevDue)-sum(S.pay.filter(p=>p.cid===c.id&&p.kind==='arrears'),p=>num(p.amt)));
 /* Outstanding as of month M. Months before the "track from" month are not counted, so old data cannot change. */
 F.outstanding=(S,c,M)=>{
@@ -76,11 +109,17 @@ F.outstanding=(S,c,M)=>{
 /* ---------- company bills ---------- */
 F.legacyClass=o=>{
   if(o.cls)return o.cls;
+  if(o.acct==='pers')return/grocer|household|bill/i.test(o.cat||'')?'house':'personal';
   const t=String(o.cat||'').toLowerCase();
   if(/company/.test(t))return'company';
   if(/home|personal|withdraw/.test(t))return'xfer';
   return'bizexp';
 };
+/* Money Out categories. Built-in ones say which account pays and how the money is reported. Older entries keep their own text as the category. */
+F.OUT_CATS=[['Grocery','pers','house'],['Petrol','pers','personal'],['Medical','pers','personal'],['Food','pers','personal'],['Transportation','biz','bizexp'],['Household','pers','house'],['Shopping','pers','personal'],['Electricity','biz','bizexp'],['Maintenance','biz','bizexp'],['Unknown Expense','biz','bizexp'],['Miscellaneous','biz','bizexp']];
+F.OUT_SPECIAL=[['Sent to company','biz','company'],['Home investment','biz','xfer']];
+F.LEGACY_CAT='Uncategorized (legacy)';
+F.outCat=o=>{const c=String(o.cat||'').trim();return!c||/^other expense$/i.test(c)?F.LEGACY_CAT:c};
 F.finOf=(S,kind)=>(S.fin||[]).filter(x=>x.kind===kind);
 F.companyMonths=S=>{
   const bills={},add=m=>bills[m]||(bills[m]={month:m,due:0,paid:0,pays:[],legacy:[],bill:null});
@@ -123,9 +162,10 @@ F.flows=S=>{
   const push=(id,date,acc,sign,amt,cls,cat,method,src,label,ref)=>{if(num(amt)>0&&date)E.push({id,date,acc,sign,amt:num(amt),cls,cat:cat||'',method:method||'Cash',src,label:label||'',ref:ref||''})};
   S.pay.forEach(p=>push('pay:'+p.id,p.date,'biz',1,p.amt,'collection','Customer payments',p.method,'pay',p.name,p.no));
   S.out.forEach(o=>{
-    const cl=F.legacyClass(o),lb=o.note||o.cat;
-    if(cl==='xfer'){push('out:'+o.id+':o',o.date,'biz',-1,o.amt,'xfer_out',o.cat,'Cash','out',lb);push('out:'+o.id+':i',o.date,'pers',1,o.amt,'xfer_in',o.cat,'Cash','out',lb)}
-    else push('out:'+o.id,o.date,'biz',-1,o.amt,cl,o.cat,'Cash','out',lb);
+    const cl=F.legacyClass(o),lb=o.title||o.note||F.outCat(o),cat=F.outCat(o),mt=o.method||'Cash',n=E.length;
+    if(cl==='xfer'){push('out:'+o.id+':o',o.date,'biz',-1,o.amt,'xfer_out',cat,mt,'out',lb);push('out:'+o.id+':i',o.date,'pers',1,o.amt,'xfer_in',cat,mt,'out',lb)}
+    else push('out:'+o.id,o.date,o.acct==='pers'?'pers':'biz',-1,o.amt,cl,cat,mt,'out',lb);
+    for(let i=n;i<E.length;i++)E[i].rid=o.id;
   });
   (S.fin||[]).forEach(x=>{
     const id='fin:'+x.id;

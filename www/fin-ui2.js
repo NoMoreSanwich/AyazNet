@@ -85,16 +85,16 @@ function saveExp(id){
   finSave(o);closeM();draw();toast(cl==='company'?'Saved. Counted as a company payment':cl==='salary'?'Saved. Counted under salaries':'Expense saved');
 }
 function catMgr(sc){
-  const L=customCats(sc),defs=sc==='biz'?BIZ_CATS:PERS_CATS.map(c=>c[0]);
-  modal(`<h3>${sc==='biz'?'Business':'Personal'} categories</h3><p class="small">Built in: ${defs.map(esc).join(', ')}</p>`
-   +`<div class="card">${L.map(c=>`<div class="row"><div class="gr"><b>${esc(c.name)}</b>${sc==='pers'?`<small>${c.grp==='house'?'Household':'Personal'}</small>`:''}</div><button class="b s g" onclick="catEdit('${c.id}')">Rename</button><button class="b s d" onclick="catDel('${c.id}')">Delete</button></div>`).join('')||'<p class="mu">No custom categories yet.</p>'}</div>`
-   +`<label>New category<input id="nc1" placeholder="For example Rent"></label>${sc==='pers'?sel('nc2','Counts as',[['house','Household'],['personal','Personal']],'personal'):''}<div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="catAdd('${sc}')">Add category</button></div>`);
+  const L=customCats(sc),defs=sc==='biz'?BIZ_CATS:sc==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(c=>c[0]):PERS_CATS.map(c=>c[0]);
+  modal(`<h3>${sc==='biz'?'Business':sc==='out'?'Money out':'Personal'} categories</h3><p class="small">Built in: ${defs.map(esc).join(', ')}</p>`
+   +`<div class="card">${L.map(c=>`<div class="row"><div class="gr"><b>${esc(c.name)}</b>${sc==='pers'?`<small>${c.grp==='house'?'Household':'Personal'}</small>`:sc==='out'?`<small>Paid from ${c.acct==='pers'?'personal':'business'} account</small>`:''}</div><button class="b s g" onclick="catEdit('${c.id}')">Rename</button><button class="b s d" onclick="catDel('${c.id}')">Delete</button></div>`).join('')||'<p class="mu">No custom categories yet.</p>'}</div>`
+   +`<label>New category<input id="nc1" placeholder="For example Rent"></label>${sc==='pers'?sel('nc2','Counts as',[['house','Household'],['personal','Personal']],'personal'):sc==='out'?sel('nc2','Usually paid from',[['biz','Business account'],['pers','Personal account']],'biz'):''}<div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="catAdd('${sc}')">Add category</button></div>`);
 }
 function catAdd(sc){
   const n=$('#nc1').value.trim();if(!n){toast('Enter a category name');return}
-  const all=sc==='biz'?bizCatNames():persCats().map(c=>c.name);
+  const all=sc==='biz'?bizCatNames():sc==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(c=>c[0]).concat(customCats('out').map(c=>c.name)):persCats().map(c=>c.name);
   if(all.some(x=>x.toLowerCase()===n.toLowerCase())){toast('That category already exists');return}
-  finSave({kind:'cat',scope:sc,name:n,grp:sc==='pers'?$('#nc2').value:''});catMgr(sc);
+  finSave({kind:'cat',scope:sc,name:n,grp:sc==='pers'?$('#nc2').value:'',acct:sc==='out'?$('#nc2').value:''});catMgr(sc);
 }
 function catEdit(id){
   const c=S.fin.find(x=>x.id===id);
@@ -102,12 +102,12 @@ function catEdit(id){
 }
 async function catRename(id){
   const c=S.fin.find(x=>x.id===id),n=$('#nc1').value.trim();if(!n)return;
-  const all=(c.scope==='biz'?bizCatNames():persCats().map(x=>x.name));
+  const all=(c.scope==='biz'?bizCatNames():c.scope==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(x=>x[0]).concat(customCats('out').map(x=>x.name)):persCats().map(x=>x.name));
   if(n.toLowerCase()!==c.name.toLowerCase()&&all.some(x=>x.toLowerCase()===n.toLowerCase())){toast('That category already exists');return}
-  const old=c.name,moved=S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===old).map(x=>Object.assign({},x,{cat:n,up:Date.now()}));
-  finSave({id,kind:'cat',scope:c.scope,name:n,grp:c.grp});await bulkPut('fin',moved);draw();catMgr(c.scope);
+  const old=c.name,isOut=c.scope==='out',moved=isOut?S.out.filter(x=>x.cat===old).map(x=>Object.assign({},x,{cat:n,up:Date.now()})):S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===old).map(x=>Object.assign({},x,{cat:n,up:Date.now()}));
+  finSave({id,kind:'cat',scope:c.scope,name:n,grp:c.grp,acct:c.acct||''});await bulkPut(isOut?'out':'fin',moved);draw();catMgr(c.scope);
 }
-function catDel(id){const c=S.fin.find(x=>x.id===id),used=S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===c.name).length;
+function catDel(id){const c=S.fin.find(x=>x.id===id),used=c.scope==='out'?S.out.filter(x=>x.cat===c.name).length:S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===c.name).length;
   ask('Delete category '+c.name+'?'+(used?' '+used+' saved entries keep this name.':''),()=>{del('fin',id);draw();catMgr(c.scope)})}
 
 /* ---------- salaries ---------- */

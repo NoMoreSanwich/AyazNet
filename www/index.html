@@ -638,8 +638,7 @@ function saveCust(id){
   closeM();draw();
 }
 /* Activate / deactivate changes billing only. It does not touch the customer's internet connection. */
-const firstOffMonth=d=>{const m=ym(d);return d.slice(8,10)==='01'?m:FIN.addMonths(m,1)};
-function stPrev(){const d=$('#st1').value;$('#stp').textContent=FIN.validDate(d)?'No monthly charge from '+nm(firstOffMonth(d))+'. Earlier unpaid months stay due.':'Pick a valid date.'}
+function stPrev(){const f=$('#st4').value,t=$('#st2').value;$('#stp').textContent=f?'No monthly charge from '+nm(f)+(t?' until '+nm(t)+' (billing resumes '+nm(t)+')':' until you reactivate')+'. Months before '+nm(f)+' that are unpaid stay due.':'Pick the first month with no charge.'}
 function custStatus(id){
   const c=S.cu.find(x=>x.id===id),cm=curM(),st=FIN.statusOf(c,cm),sh=(c.sh||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
   const hist=`<h3 style="margin-top:14px">Status history</h3><div class="card"><div class="row"><div class="gr"><b>Activated</b><small>${c.since?'Billing since '+esc(nm(c.since)):'Customer added'}</small></div></div>${sh.map(h=>`<div class="row"><div class="gr"><b>${h.type==='deactivate'?'Deactivated':'Reactivated'}</b><small>${h.type==='deactivate'?'Effective '+esc(fdate(h.date))+' · no charge from '+esc(nm(h.month))+(h.to?' · planned to resume '+esc(nm(h.to)):''):'Billing resumes '+esc(nm(h.month))+' · recorded '+esc(fdate(h.date))}${h.note?' · '+esc(h.note):''}</small></div></div>`).join('')}</div>`;
@@ -648,16 +647,16 @@ function custStatus(id){
     body=`<p class="mu" style="margin:-4px 0 8px">${st.state==='inactive'?'Deactivated: no monthly charge from '+esc(nm(st.from))+(st.to?' until '+esc(nm(st.to)):'')+'.':'Billing stops from '+esc(nm(st.sched))+'.'}</p>`
      +`<label>${st.state==='inactive'?'Resume billing from (month)':'Cancel the stop (month billing continues)'}<input id="st2" type="month" value="${st.state==='inactive'?cm:st.sched}"></label><label>Note (optional)<input id="st3"></label><p class="hint">Months in between are not charged. Anything already owed is kept.</p><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="doReact('${id}')">Reactivate</button></div>`;
   }else{
-    body=`<p class="mu" style="margin:-4px 0 8px">Active. Deactivating stops monthly charges only. Nothing is deleted and nothing already owed is forgiven.</p><label>Effective date<input id="st1" type="date" value="${today()}" onchange="stPrev()"></label><p class="hint" id="stp"></p><label>Planned reactivation month (optional)<input id="st2" type="month"></label><label>Note (optional)<input id="st3"></label><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b d" onclick="doDeact('${id}')">Deactivate</button></div>`;
+    body=`<p class="mu" style="margin:-4px 0 8px">Active. Deactivating stops monthly charges only. Nothing is deleted and nothing already owed is forgiven.</p><label>Stop charging from (month)<input id="st4" type="month" value="${cm}" onchange="stPrev()"></label><label>Resume billing from (month, optional)<input id="st2" type="month" onchange="stPrev()"></label><p class="hint" id="stp"></p><label>Effective date (for the record)<input id="st1" type="date" value="${today()}"></label><label>Note (optional)<input id="st3"></label><div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b d" onclick="doDeact('${id}')">Deactivate</button></div>`;
   }
   modal(`<h3>${esc(c.name)}</h3>${body}${hist}`);
-  if($('#st1'))stPrev();
+  if($('#st4'))stPrev();
 }
 function doDeact(id){
-  const c=S.cu.find(x=>x.id===id),d=$('#st1').value,to=$('#st2').value||'';
+  const c=S.cu.find(x=>x.id===id),d=$('#st1').value||today(),to=$('#st2').value||'',from=$('#st4').value;
+  if(!from){toast('Pick the first month with no charge');return}
   if(!FIN.validDate(d)){toast('Pick a valid date');return}
-  const from=firstOffMonth(d);
-  if(to&&to<=from){toast('Reactivation must be after '+nm(from));return}
+  if(to&&to<=from){toast('Resume month must be after '+nm(from));return}
   if(!once('deact|'+id+'|'+d))return;
   const off=[...(c.off||[]),{from,to}],sh=[...(c.sh||[]),{ts:Date.now(),type:'deactivate',date:d,month:from,to,note:$('#st3').value.trim()}];
   put('cu',Object.assign({},c,{off,sh}));closeM();draw();toast('Deactivated. No charges from '+nm(from));

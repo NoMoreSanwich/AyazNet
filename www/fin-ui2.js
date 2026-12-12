@@ -85,16 +85,16 @@ function saveExp(id){
   finSave(o);closeM();draw();toast(cl==='company'?'Saved. Counted as a company payment':cl==='salary'?'Saved. Counted under salaries':'Expense saved');
 }
 function catMgr(sc){
-  const L=customCats(sc),defs=sc==='biz'?BIZ_CATS:sc==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(c=>c[0]):PERS_CATS.map(c=>c[0]);
+  const L=customCats(sc),defs=sc==='biz'?BIZ_CATS:sc==='out'?[...FIN.OUT_BIZ,...FIN.OUT_PERS]:PERS_CATS.map(c=>c[0]);
   modal(`<h3>${sc==='biz'?'Business':sc==='out'?'Money out':'Personal'} categories</h3><p class="small">Built in: ${defs.map(esc).join(', ')}</p>`
-   +`<div class="card">${L.map(c=>`<div class="row"><div class="gr"><b>${esc(c.name)}</b>${sc==='pers'?`<small>${c.grp==='house'?'Household':'Personal'}</small>`:sc==='out'?`<small>Paid from ${c.acct==='pers'?'personal':'business'} account</small>`:''}</div><button class="b s g" onclick="catEdit('${c.id}')">Rename</button><button class="b s d" onclick="catDel('${c.id}')">Delete</button></div>`).join('')||'<p class="mu">No custom categories yet.</p>'}</div>`
-   +`<label>New category<input id="nc1" placeholder="For example Rent"></label>${sc==='pers'?sel('nc2','Counts as',[['house','Household'],['personal','Personal']],'personal'):sc==='out'?sel('nc2','Usually paid from',[['biz','Business account'],['pers','Personal account']],'biz'):''}<div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="catAdd('${sc}')">Add category</button></div>`);
+   +`<div class="card">${L.map(c=>`<div class="row"><div class="gr"><b>${esc(c.name)}</b>${sc==='pers'?`<small>${c.grp==='house'?'Household':'Personal'}</small>`:sc==='out'?`<small>${(c.grp==='pers'||(c.grp!=='biz'&&c.acct==='pers'))?'Personal & household':'Business'}</small>`:''}</div><button class="b s g" onclick="catEdit('${c.id}')">Rename</button><button class="b s d" onclick="catDel('${c.id}')">Delete</button></div>`).join('')||'<p class="mu">No custom categories yet.</p>'}</div>`
+   +`<label>New category<input id="nc1" placeholder="For example Rent"></label>${sc==='pers'?sel('nc2','Counts as',[['house','Household'],['personal','Personal']],'personal'):sc==='out'?sel('nc2','Type',[['biz','Business expense'],['pers','Personal & household expense']],'biz'):''}<div class="r"><button class="b g" onclick="closeM()">Close</button><button class="b" onclick="catAdd('${sc}')">Add category</button></div>`);
 }
 function catAdd(sc){
   const n=$('#nc1').value.trim();if(!n){toast('Enter a category name');return}
-  const all=sc==='biz'?bizCatNames():sc==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(c=>c[0]).concat(customCats('out').map(c=>c.name)):persCats().map(c=>c.name);
+  const all=sc==='biz'?bizCatNames():sc==='out'?[...FIN.OUT_BIZ,...FIN.OUT_PERS].concat(customCats('out').map(c=>c.name)):persCats().map(c=>c.name);
   if(all.some(x=>x.toLowerCase()===n.toLowerCase())){toast('That category already exists');return}
-  finSave({kind:'cat',scope:sc,name:n,grp:sc==='pers'?$('#nc2').value:'',acct:sc==='out'?$('#nc2').value:''});catMgr(sc);
+  finSave({kind:'cat',scope:sc,name:n,grp:(sc==='pers'||sc==='out')?$('#nc2').value:''});catMgr(sc);
 }
 function catEdit(id){
   const c=S.fin.find(x=>x.id===id);
@@ -102,10 +102,10 @@ function catEdit(id){
 }
 async function catRename(id){
   const c=S.fin.find(x=>x.id===id),n=$('#nc1').value.trim();if(!n)return;
-  const all=(c.scope==='biz'?bizCatNames():c.scope==='out'?[...FIN.OUT_CATS,...FIN.OUT_SPECIAL].map(x=>x[0]).concat(customCats('out').map(x=>x.name)):persCats().map(x=>x.name));
+  const all=(c.scope==='biz'?bizCatNames():c.scope==='out'?[...FIN.OUT_BIZ,...FIN.OUT_PERS].concat(customCats('out').map(x=>x.name)):persCats().map(x=>x.name));
   if(n.toLowerCase()!==c.name.toLowerCase()&&all.some(x=>x.toLowerCase()===n.toLowerCase())){toast('That category already exists');return}
   const old=c.name,isOut=c.scope==='out',moved=isOut?S.out.filter(x=>x.cat===old).map(x=>Object.assign({},x,{cat:n,up:Date.now()})):S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===old).map(x=>Object.assign({},x,{cat:n,up:Date.now()}));
-  finSave({id,kind:'cat',scope:c.scope,name:n,grp:c.grp,acct:c.acct||''});await bulkPut(isOut?'out':'fin',moved);draw();catMgr(c.scope);
+  finSave({id,kind:'cat',scope:c.scope,name:n,grp:c.grp});await bulkPut(isOut?'out':'fin',moved);draw();catMgr(c.scope);
 }
 function catDel(id){const c=S.fin.find(x=>x.id===id),used=c.scope==='out'?S.out.filter(x=>x.cat===c.name).length:S.fin.filter(x=>x.kind==='expense'&&x.scope===c.scope&&x.cat===c.name).length;
   ask('Delete category '+c.name+'?'+(used?' '+used+' saved entries keep this name.':''),()=>{del('fin',id);draw();catMgr(c.scope)})}
@@ -187,58 +187,63 @@ function savePers(id){
   finSave({id,kind:'expense',scope:'pers',title:$('#pe1').value.trim()||cn,cat:cn,grp:c.grp,amt:Number(amt),date:d,method:$('#pe5').value,note:$('#pe6').value.trim()});closeM();draw();
 }
 
-/* ---------- cash: accounts, transfers, loans, other income ---------- */
-const ACCN={biz:'Business',pers:'Personal'};
+/* ---------- cash: ONE account (AyazNet Business Account), loans, other income ---------- */
 function fCash(){
   const r=rangeOf(),E=FIN.flows(S),af=FIN.accountFlow(S,E,r.from,r.to),meth=FIN.byMethod(E,r.from,r.to),lb=FIN.loanBalances(S);
-  const L=finRows(['transfer','loan','income'],r);
-  const lbl=x=>x.kind==='transfer'?(x.sub==='withdrawal'?'Personal withdrawal':'Transfer')+' '+ACCN[x.from]+' → '+ACCN[x.to]:x.kind==='income'?'Other income: '+x.src+' ('+ACCN[x.acc]+')':({borrowed:'Money borrowed from',lent:'Money lent to',repay_paid:'Loan repaid to',repay_received:'Loan repaid by'})[x.dir]+' '+x.party+' ('+ACCN[x.acc]+')';
-  const sign=x=>x.kind==='transfer'?'':(x.kind==='income'||x.dir==='borrowed'||x.dir==='repay_received')?'+':'−';
+  const L=finRows(['loan','income'],r),rv=FIN.reviewList(S);
+  const lbl=x=>x.kind==='income'?'Other income: '+x.src:({borrowed:'Money borrowed from',lent:'Money lent to',repay_paid:'Loan repaid to',repay_received:'Loan repaid by'})[x.dir]+' '+x.party;
+  const sign=x=>(x.kind==='income'||x.dir==='borrowed'||x.dir==='repay_received')?'+':'−';
+  const open=FIN.openingOf(S),has=S.set.accDate||(S.set.accOpen!==undefined&&S.set.accOpen!=='')||num0(S.set.accBiz)||num0(S.set.accPers);
   return periodBar()
-   +`<div class="kpis"><div class="kpi hero"><small>Business account</small><b>${money(af.biz.close)}</b><div class="dl">In ${money(af.biz.in)} · Out ${money(af.biz.out)}</div></div><div class="kpi hero"><small>Personal account</small><b>${money(af.pers.close)}</b><div class="dl">In ${money(af.pers.in)} · Out ${money(af.pers.out)}</div></div><div class="kpi"><small>Total cash</small><b>${money(af.biz.close+af.pers.close)}</b><div class="dl">Opened with ${money(af.biz.open+af.pers.open)}</div></div></div>`
-   +`<div class="qa"><button class="b" onclick="xferForm()">Transfer</button><button class="b g" onclick="xferForm('','withdrawal')">Withdrawal</button><button class="b g" onclick="loanForm()">Loan</button><button class="b g" onclick="incForm()">Other income</button></div>`
-   +`<div class="card"><div class="cardh"><b>Opening balances</b><button class="b s g" onclick="accForm()">${S.set.accDate?'Change':'Set'}</button></div><p class="mu" style="margin:0">${S.set.accDate?'Business '+money(S.set.accBiz)+' · Personal '+money(S.set.accPers)+' on '+fdate(S.set.accDate):'Not set. Cash starts from zero until you enter what you had on a starting date.'}</p></div>`
+   +`<div class="kpis"><div class="kpi hero"><small>AyazNet Business Account</small><b>${money(af.close)}</b><div class="dl">In ${money(af.in)} · Out ${money(af.out)}</div></div><div class="kpi"><small>Opening</small><b>${money(af.open)}</b><div class="dl">Balance at start of period</div></div></div>`
+   +(rv.length?`<div class="note">${rv.length} older ${rv.length===1?'entry is':'entries are'} not classified as Business or Personal. They are counted in money spent and in your cash balance, not in either expense total. <button class="b s" onclick="revOpen()">Review</button></div>`:'')
+   +`<div class="qa"><button class="b" onclick="loanForm()">Loan</button><button class="b g" onclick="incForm()">Other income</button></div>`
+   +`<div class="card"><div class="cardh"><b>Opening balance</b><button class="b s g" onclick="accForm()">${has?'Change':'Set'}</button></div><p class="mu" style="margin:0">${S.set.accDate?money(open)+' on '+fdate(S.set.accDate)+'. One balance for the whole account.':'Not set. Cash starts from zero until you enter what you had on a starting date.'}</p></div>`
    +`<div class="two-col"><div class="card"><div class="cardh"><b>By payment method</b></div>${Object.keys(meth).map(k=>`<div class="rp-line"><span>${esc(k)}</span><span class="num small">In ${money(meth[k].in)} · Out ${money(meth[k].out)}</span></div>`).join('')||'<p class="mu">No money moved in this period.</p>'}</div>`
    +`<div class="card"><div class="cardh"><b>Loans</b></div><div class="rp-line"><span>You must repay</span><b class="num">${money(lb.payable)}</b></div><div class="rp-line"><span>Owed to you</span><b class="num">${money(lb.receivable)}</b></div><p class="small" style="margin:6px 0 0">Borrowing and lending are not income or spending. Repaying a loan you took is counted as spending.</p></div></div>`
-   +`<div class="card"><div class="cardh"><b>Transfers, loans and other income</b></div>${L.map(x=>`<div class="row"><div class="gr"><b>${esc(lbl(x))}</b><small>${fdate(x.date)} · ${esc(x.method||'Cash')}${x.note?' · '+esc(x.note):''}</small></div><b class="num ${sign(x)==='+'?'ok':''}">${sign(x)}${money(x.amt)}</b><button class="b s g" onclick="${x.kind==='transfer'?`xferForm('${x.id}')`:x.kind==='loan'?`loanForm('${x.id}')`:`incForm('${x.id}')`}">Edit</button><button class="b s d" onclick="delFin('${x.id}','this entry')">Delete</button></div>`).join('')||'<p class="mu">Nothing in this period.</p>'}</div>`;
+   +`<div class="card"><div class="cardh"><b>Loans and other income</b></div>${L.map(x=>`<div class="row"><div class="gr"><b>${esc(lbl(x))}</b><small>${fdate(x.date)} · ${esc(x.method||'Cash')}${x.note?' · '+esc(x.note):''}</small></div><b class="num ${sign(x)==='+'?'ok':''}">${sign(x)}${money(x.amt)}</b><button class="b s g" onclick="${x.kind==='loan'?`loanForm('${x.id}')`:`incForm('${x.id}')`}">Edit</button><button class="b s d" onclick="delFin('${x.id}','this entry')">Delete</button></div>`).join('')||'<p class="mu">Nothing in this period.</p>'}</div>`;
 }
+const num0=v=>Number(v)||0;
 function accForm(){
-  modal(`<h3>Opening balances</h3><p class="mu">Enter the money you had on a starting date. Only money that moves on or after this date is added to it.</p>${fld('ac1','Business account',S.set.accBiz||0,'number','inputmode="decimal"')}${fld('ac2','Personal account',S.set.accPers||0,'number','inputmode="decimal"')}${fld('ac3','Starting date',S.set.accDate||FIN.monthStart(month),'date')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveAcc()">Save</button></div>`);
+  const cur=FIN.openingOf(S);
+  modal(`<h3>Opening balance</h3><p class="mu">There is one account, AyazNet Business Account. Enter the money you had in it on a starting date. Only money that moves on or after this date is added to it.</p>${fld('ac1','Opening balance',cur||0,'number','inputmode="decimal"')}${fld('ac3','Starting date',S.set.accDate||FIN.monthStart(month),'date')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveAcc()">Save</button></div>`);
 }
 function saveAcc(){
-  const b=Number($('#ac1').value||0),p=Number($('#ac2').value||0),d=$('#ac3').value;
-  if(!isFinite(b)||!isFinite(p)||Math.abs(b)>1e10||Math.abs(p)>1e10){toast('Enter valid amounts');return}if(!okDate(d))return;
-  S.set=Object.assign({},S.set,{accBiz:b,accPers:p,accDate:d});
-  if(DB)DB.doc('settings/main').set({accBiz:b,accPers:p,accDate:d},{merge:true}).catch(fail);else saveLocal();
-  closeM();draw();toast('Opening balances saved');
+  const b=Number($('#ac1').value||0),d=$('#ac3').value;
+  if(!isFinite(b)||Math.abs(b)>1e10){toast('Enter a valid amount');return}if(!okDate(d))return;
+  S.set=Object.assign({},S.set,{accOpen:b,accDate:d});
+  if(DB)DB.doc('settings/main').set({accOpen:b,accDate:d},{merge:true}).catch(fail);else saveLocal();
+  closeM();draw();toast('Opening balance saved');
 }
-function xferForm(id,sub){
-  const x=id?S.fin.find(y=>y.id===id):null,wd=(x?x.sub:sub)==='withdrawal';
-  modal(`<h3>${wd?'Personal withdrawal':'Transfer between accounts'}</h3><p class="small">${wd?'Money you take out of the business for yourself. It moves between accounts and is not counted as spending.':'Moving money between your accounts is not income and not spending.'}</p>`
-   +(wd?`<input type="hidden" id="t1" value="biz>pers">`:sel('t1','Direction',[['biz>pers','Business → Personal'],['pers>biz','Personal → Business']],x?x.from+'>'+x.to:'biz>pers'))
-   +fld('t2','Amount',x?x.amt:'','number','inputmode="decimal"')+fld('t3','Date',x?x.date:today(),'date')+sel('t4','Method',METHODS,x?x.method:'Cash')+fld('t5','Notes (optional)',x?x.note:'')
-   +`<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveXfer('${id||''}','${wd?'withdrawal':''}')">Save</button></div>`);
+/* Review of older entries: nothing is changed until the owner confirms. */
+function revOpen(){
+  const L=FIN.reviewList(S);
+  modal(`<h3>Review older entries</h3><p class="small">These were saved before expenses were split into Business and Personal. Nothing was changed automatically. Pick the right type for each one. Your cash balance does not change.</p>`
+   +(L.length?`<div class="qa"><button class="b g" onclick="revAll()">Confirm all suggestions (${L.length})</button></div>`:'')
+   +`<div class="card" style="max-height:48vh;overflow:auto">${L.map(x=>`<div class="row" style="flex-wrap:wrap"><div class="gr"><b>${esc(x.title||x.cat)}</b><small><span class="pill">${esc(x.cat)}</span> ${fdate(x.date)} · suggested ${x.sug==='pers'?'Personal':'Business'}</small></div><b class="num">${money(x.amt)}</b><div class="qa" style="width:100%"><button class="b s" onclick="revSet('${x.kind}','${x.id}','biz')">Business</button><button class="b s" onclick="revSet('${x.kind}','${x.id}','pers')">Personal</button>${x.kind==='fin'?`<button class="b s g" onclick="revIgn('${x.id}')">Not a real expense</button>`:''}</div></div>`).join('')||'<p class="mu">Everything is classified.</p>'}</div><div class="r"><button class="b g" onclick="closeM()">Close</button></div>`);
 }
-function saveXfer(id,sub){
-  const a=$('#t2').value,d=$('#t3').value,[f,t]=$('#t1').value.split('>');
-  if(!okAmt(a)||!okDate(d))return;if(!id&&!once('tx|'+f+t+'|'+a+'|'+d))return;
-  finSave({id:id||undefined,kind:'transfer',sub,from:f,to:t,amt:Number(a),date:d,method:$('#t4').value,note:$('#t5').value.trim()});closeM();draw();toast('Saved');
+function revApply(kind,id,g){
+  if(kind==='out'){const o=S.out.find(x=>x.id===id);if(!o)return;const nm=o.cat||'';put('out',Object.assign({},o,{grp:g,cls:g==='biz'?(/company/i.test(nm)?'company':'bizexp'):FIN.persCls(nm),up:Date.now()}))}
+  else finSave({id,grp:g});
 }
+function revSet(kind,id,g){revApply(kind,id,g);draw();revOpen()}
+function revIgn(id){finSave({id,rv:'ign'});draw();revOpen()}
+function revAll(){FIN.reviewList(S).forEach(x=>revApply(x.kind,x.id,x.sug));draw();revOpen();toast('Classified')}
 function loanForm(id){
   const x=id?S.fin.find(y=>y.id===id):null;
-  modal(`<h3>Loan</h3>${sel('l1','What happened',[['borrowed','Money borrowed (I received)'],['lent','Money lent (I gave)'],['repay_paid','I repaid a loan I took'],['repay_received','Someone repaid me']],x?x.dir:'borrowed')}${fld('l2','Person or company',x?x.party:'')}${sel('l3','Account',[['biz','Business'],['pers','Personal']],x?x.acc:'pers')}${fld('l4','Amount',x?x.amt:'','number','inputmode="decimal"')}${fld('l5','Date',x?x.date:today(),'date')}${sel('l6','Method',METHODS,x?x.method:'Cash')}${fld('l7','Notes (optional)',x?x.note:'')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveLoan('${id||''}')">Save</button></div>`);
+  modal(`<h3>Loan</h3>${sel('l1','What happened',[['borrowed','Money borrowed (I received)'],['lent','Money lent (I gave)'],['repay_paid','I repaid a loan I took'],['repay_received','Someone repaid me']],x?x.dir:'borrowed')}${fld('l2','Person or company',x?x.party:'')}${fld('l4','Amount',x?x.amt:'','number','inputmode="decimal"')}${fld('l5','Date',x?x.date:today(),'date')}${sel('l6','Method',METHODS,x?x.method:'Cash')}${fld('l7','Notes (optional)',x?x.note:'')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveLoan('${id||''}')">Save</button></div>`);
 }
 function saveLoan(id){
   const p=$('#l2').value.trim(),a=$('#l4').value,d=$('#l5').value;
   if(!p){toast('Enter the person or company');return}if(!okAmt(a)||!okDate(d))return;if(!id&&!once('ln|'+p+'|'+a+'|'+d+'|'+$('#l1').value))return;
-  finSave({id:id||undefined,kind:'loan',dir:$('#l1').value,party:p,acc:$('#l3').value,amt:Number(a),date:d,method:$('#l6').value,note:$('#l7').value.trim()});closeM();draw();toast('Saved');
+  finSave({id:id||undefined,kind:'loan',dir:$('#l1').value,party:p,amt:Number(a),date:d,method:$('#l6').value,note:$('#l7').value.trim()});closeM();draw();toast('Saved');
 }
 function incForm(id){
   const x=id?S.fin.find(y=>y.id===id):null;
-  modal(`<h3>Other income</h3><p class="small">Money that did not come from customer bills, for example a router sale or a refund.</p>${fld('i1','Source',x?x.src:'')}${sel('i2','Account',[['biz','Business'],['pers','Personal']],x?x.acc:'biz')}${fld('i3','Amount',x?x.amt:'','number','inputmode="decimal"')}${fld('i4','Date',x?x.date:today(),'date')}${sel('i5','Method',METHODS,x?x.method:'Cash')}${fld('i6','Notes (optional)',x?x.note:'')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveInc('${id||''}')">Save</button></div>`);
+  modal(`<h3>Other income</h3><p class="small">Money that did not come from customer bills, for example a router sale or a refund.</p>${fld('i1','Source',x?x.src:'')}${fld('i3','Amount',x?x.amt:'','number','inputmode="decimal"')}${fld('i4','Date',x?x.date:today(),'date')}${sel('i5','Method',METHODS,x?x.method:'Cash')}${fld('i6','Notes (optional)',x?x.note:'')}<div class="r"><button class="b g" onclick="closeM()">Cancel</button><button class="b" onclick="saveInc('${id||''}')">Save</button></div>`);
 }
 function saveInc(id){
   const s=$('#i1').value.trim(),a=$('#i3').value,d=$('#i4').value;
   if(!s){toast('Enter the source');return}if(!okAmt(a)||!okDate(d))return;if(!id&&!once('in|'+s+'|'+a+'|'+d))return;
-  finSave({id:id||undefined,kind:'income',src:s,acc:$('#i2').value,amt:Number(a),date:d,method:$('#i5').value,note:$('#i6').value.trim()});closeM();draw();toast('Saved');
+  finSave({id:id||undefined,kind:'income',src:s,amt:Number(a),date:d,method:$('#i5').value,note:$('#i6').value.trim()});closeM();draw();toast('Saved');
 }

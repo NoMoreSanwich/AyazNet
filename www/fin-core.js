@@ -107,17 +107,22 @@ F.outstanding=(S,c,M)=>{
 };
 
 /* ---------- company bills ---------- */
-F.legacyClass=o=>{
-  if(o.cls)return o.cls;
-  if(o.acct==='pers')return/grocer|household|bill/i.test(o.cat||'')?'house':'personal';
+/* One real cash account. Money out is classed as Business or Personal & household, and that is all. Old entries are only classed when the name or an earlier explicit choice makes it certain; the rest stay "unclassified" until the owner reviews them. */
+F.OUT_BIZ=['Company internet payment','Technician salaries','Staff salaries','Equipment','Fiber and cable','Electricity','Maintenance','Office expenses','Transportation','Miscellaneous','Unknown Expense'];
+F.OUT_PERS=['Grocery','Petrol','Medical','Food','Household','Maid salary','Family support','Personal shopping','Personal installments','Shopping','Miscellaneous','Unknown Expense'];
+F.GRP={collection:'none',other_income:'none',company:'biz',salary:'biz',bizexp:'biz',house:'pers',personal:'pers',repay:'none',unclass:'unc',loan_in:'none',loan_out:'none',loan_back:'none'};
+F.persCls=t=>/grocer|household|bill/i.test(t||'')?'house':'personal';
+F.outClass=o=>{
   const t=String(o.cat||'').toLowerCase();
-  if(/company/.test(t))return'company';
-  if(/home|personal|withdraw/.test(t))return'xfer';
-  return'bizexp';
+  if(o.grp==='biz')return{cls:/company/.test(t)?'company':'bizexp',grp:'biz',state:'ok'};
+  if(o.grp==='pers')return{cls:F.persCls(t),grp:'pers',state:'ok'};
+  if(o.cls&&o.cls!=='xfer'&&o.cls!=='unclass')return{cls:o.cls,grp:F.GRP[o.cls]||'biz',state:'ok'};
+  if(/company/.test(t))return{cls:'company',grp:'biz',state:'ok'};
+  return{cls:'unclass',grp:'unc',state:'review'};
 };
-/* Money Out categories. Built-in ones say which account pays and how the money is reported. Older entries keep their own text as the category. */
-F.OUT_CATS=[['Grocery','pers','house'],['Petrol','pers','personal'],['Medical','pers','personal'],['Food','pers','personal'],['Transportation','biz','bizexp'],['Household','pers','house'],['Shopping','pers','personal'],['Electricity','biz','bizexp'],['Maintenance','biz','bizexp'],['Unknown Expense','biz','bizexp'],['Miscellaneous','biz','bizexp']];
-F.OUT_SPECIAL=[['Sent to company','biz','company'],['Home investment','biz','xfer']];
+F.legacyClass=o=>F.outClass(o).cls;
+/* Suggested class for the review screen only. Nothing is saved until the owner confirms. */
+F.suggestGrp=o=>/home|personal|withdraw|grocer|household|bill|maid|family|medical|food|petrol|shopping|installment|school|doctor|rent/i.test(String(o.cat||'')+' '+String(o.note||''))?'pers':'biz';
 F.LEGACY_CAT='Uncategorized (legacy)';
 F.outCat=o=>{const c=String(o.cat||'').trim();return!c||/^other expense$/i.test(c)?F.LEGACY_CAT:c};
 F.finOf=(S,kind)=>(S.fin||[]).filter(x=>x.kind===kind);
@@ -125,7 +130,7 @@ F.companyMonths=S=>{
   const bills={},add=m=>bills[m]||(bills[m]={month:m,due:0,paid:0,pays:[],legacy:[],bill:null});
   F.finOf(S,'company_bill').forEach(b=>{const r=add(b.month);r.due=num(b.due);r.bill=b});
   F.finOf(S,'company_pay').forEach(p=>{const r=add(p.month);r.paid+=num(p.amt);r.pays.push(p)});
-  S.out.filter(o=>F.legacyClass(o)==='company').forEach(o=>{const r=add(ymOf(o.date));r.paid+=num(o.amt);r.legacy.push(o)});
+  S.out.filter(o=>F.outClass(o).cls==='company').forEach(o=>{const r=add(ymOf(o.date));r.paid+=num(o.amt);r.legacy.push(o)});
   F.finOf(S,'expense').filter(x=>x.cls==='company').forEach(o=>{const r=add(ymOf(o.date));r.paid+=num(o.amt);r.legacy.push(o)});
   return Object.values(bills).sort((a,b)=>b.month.localeCompare(a.month)).map(r=>{
     const rem=Math.max(0,r.due-r.paid);
@@ -159,13 +164,12 @@ F.loanBalances=S=>{
 /* Every real movement of money becomes one or two events. Transfers are paired so they never count as income or spending. */
 F.flows=S=>{
   const E=[];
-  const push=(id,date,acc,sign,amt,cls,cat,method,src,label,ref)=>{if(num(amt)>0&&date)E.push({id,date,acc,sign,amt:num(amt),cls,cat:cat||'',method:method||'Cash',src,label:label||'',ref:ref||''})};
+  const push=(id,date,acc,sign,amt,cls,cat,method,src,label,ref)=>{if(num(amt)>0&&date)E.push({id,date,acc:'cash',sign,amt:num(amt),cls,grp:F.GRP[cls]||'none',cat:cat||'',method:method||'Cash',src,label:label||'',ref:ref||''})};
   S.pay.forEach(p=>push('pay:'+p.id,p.date,'biz',1,p.amt,'collection','Customer payments',p.method,'pay',p.name,p.no));
   S.out.forEach(o=>{
-    const cl=F.legacyClass(o),lb=o.title||o.note||F.outCat(o),cat=F.outCat(o),mt=o.method||'Cash',n=E.length;
-    if(cl==='xfer'){push('out:'+o.id+':o',o.date,'biz',-1,o.amt,'xfer_out',cat,mt,'out',lb);push('out:'+o.id+':i',o.date,'pers',1,o.amt,'xfer_in',cat,mt,'out',lb)}
-    else push('out:'+o.id,o.date,o.acct==='pers'?'pers':'biz',-1,o.amt,cl,cat,mt,'out',lb);
-    for(let i=n;i<E.length;i++)E[i].rid=o.id;
+    const k=F.outClass(o),n=E.length;
+    push('out:'+o.id,o.date,'cash',-1,o.amt,k.cls,F.outCat(o),o.method||'Cash','out',o.title||o.note||F.outCat(o));
+    for(let i=n;i<E.length;i++){E[i].rid=o.id;E[i].review=k.state==='review'}
   });
   (S.fin||[]).forEach(x=>{
     const id='fin:'+x.id;
@@ -175,8 +179,13 @@ F.flows=S=>{
         const pers=x.scope==='pers';
         push(id,x.date,pers?'pers':'biz',-1,x.amt,x.cls||(pers?(x.grp==='house'?'house':'personal'):'bizexp'),x.cat,x.method,'fin',x.title,'');break}
       case'salary_pay':push(id,x.date,'biz',-1,x.amt,'salary',x.type==='advance'?'Salary advance':'Salary',x.method,'fin',x.empName||'',x.note);break;
-      case'transfer':push(id+':o',x.date,x.from,-1,x.amt,'xfer_out',x.sub==='withdrawal'?'Personal withdrawal':'Transfer',x.method,'fin',x.note,'');
-                     push(id+':i',x.date,x.to,1,x.amt,'xfer_in',x.sub==='withdrawal'?'Personal withdrawal':'Transfer',x.method,'fin',x.note,'');break;
+      case'transfer':{
+        /* Older versions had two accounts. In one account money taken out for personal use is spending, so these wait for review. */
+        if(x.rv==='ign'||x.from===x.to)break;
+        const out=x.from==='biz'&&x.to==='pers',lab=x.sub==='withdrawal'?'Personal withdrawal':'Transfer';
+        if(out){const cl=x.grp==='biz'?'bizexp':x.grp==='pers'?'personal':'unclass';push(id,x.date,'cash',-1,x.amt,cl,lab,x.method,'fin',x.note||lab);const e=E[E.length-1];if(e){e.fid=x.id;e.review=cl==='unclass'}}
+        else{push(id,x.date,'cash',1,x.amt,'other_income',lab+' in',x.method,'fin',x.note||lab);const e=E[E.length-1];if(e){e.fid=x.id;e.review=true}}
+        break}
       case'loan':{
         const m={borrowed:[1,'loan_in'],lent:[-1,'loan_out'],repay_paid:[-1,'repay'],repay_received:[1,'loan_back']}[x.dir];
         if(m)push(id,x.date,x.acc||'biz',m[0],x.amt,m[1],x.party,x.method,'fin',x.party,x.note);break}
@@ -186,28 +195,28 @@ F.flows=S=>{
   return E;
 };
 F.INCOME=['collection','other_income'];
-F.SPEND=['company','salary','bizexp','house','personal','repay'];
+F.SPEND=['company','salary','bizexp','house','personal','repay','unclass'];
 F.inRange=(E,from,to)=>E.filter(e=>e.date>=from&&e.date<=to);
 F.byClass=(E)=>{const o={};E.forEach(e=>{o[e.cls]=(o[e.cls]||0)+e.amt});return o};
 F.summary=(E,from,to)=>{
   const R=F.inRange(E,from,to),c=F.byClass(R),g=k=>c[k]||0;
   const income=sum(F.INCOME,g),spend=sum(F.SPEND,g);
-  return{cls:c,income,spend,collections:g('collection'),otherIncome:g('other_income'),company:g('company'),salary:g('salary'),bizexp:g('bizexp'),house:g('house'),personal:g('personal'),repay:g('repay'),
-    xferIn:g('xfer_in'),xferOut:g('xfer_out'),loanIn:g('loan_in'),loanOut:g('loan_out'),loanBack:g('loan_back'),net:income-spend};
+  return{cls:c,income,spend,collections:g('collection'),otherIncome:g('other_income'),company:g('company'),salary:g('salary'),bizexp:g('bizexp'),house:g('house'),personal:g('personal'),repay:g('repay'),unclass:g('unclass'),bizTotal:g('company')+g('salary')+g('bizexp'),persTotal:g('house')+g('personal'),
+    loanIn:g('loan_in'),loanOut:g('loan_out'),loanBack:g('loan_back'),net:income-spend};
 };
-/* Balance of each account on a date: opening + money in - money out. Opening balances come from settings. */
-F.balances=(S,E,asOf)=>{
-  const st=S.set||{},od=st.accDate||'0000-00-00',res={biz:num(st.accBiz),pers:num(st.accPers)};
-  E.forEach(e=>{if(e.date>=od&&e.date<=asOf)res[e.acc]+=e.sign*e.amt});
-  return res;
-};
+/* One cash balance on a date: opening balance + all money received - all money spent. */
+F.openingOf=S=>{const st=S.set||{};return st.accOpen!==undefined&&st.accOpen!==''&&st.accOpen!==null?num(st.accOpen):num(st.accBiz)+num(st.accPers)};
+F.cash=(S,E,asOf)=>{const od=(S.set&&S.set.accDate)||'0000-00-00';let c=F.openingOf(S);E.forEach(e=>{if(e.date>=od&&e.date<=asOf)c+=e.sign*e.amt});return c};
 F.accountFlow=(S,E,from,to)=>{
-  const open=F.balances(S,E,addDays(from,-1)),close=F.balances(S,E,to),R=F.inRange(E,from,to),o={};
-  ['biz','pers'].forEach(a=>{
-    const r=R.filter(e=>e.acc===a);
-    o[a]={open:open[a],in:sum(r.filter(e=>e.sign>0),e=>e.amt),out:sum(r.filter(e=>e.sign<0),e=>e.amt),close:close[a]};
-  });
-  return o;
+  const R=F.inRange(E,from,to);
+  return{open:F.cash(S,E,addDays(from,-1)),in:sum(R.filter(e=>e.sign>0),e=>e.amt),out:sum(R.filter(e=>e.sign<0),e=>e.amt),close:F.cash(S,E,to)};
+};
+/* Entries from before this change that still need the owner to say Business or Personal. */
+F.reviewList=S=>{
+  const L=[];
+  S.out.forEach(o=>{if(F.outClass(o).state==='review')L.push({kind:'out',id:o.id,date:o.date,cat:F.outCat(o),title:o.title||o.note||'',amt:num(o.amt),sug:F.suggestGrp(o)})});
+  (S.fin||[]).forEach(x=>{if(x.kind==='transfer'&&x.from==='biz'&&x.to==='pers'&&!x.grp&&x.rv!=='ign')L.push({kind:'fin',id:x.id,date:x.date,cat:x.sub==='withdrawal'?'Personal withdrawal':'Transfer',title:x.note||'',amt:num(x.amt),sug:'pers'})});
+  return L.sort((a,b)=>b.date.localeCompare(a.date));
 };
 F.byMethod=(E,from,to)=>{const o={};F.inRange(E,from,to).forEach(e=>{const k=e.method||'Cash';(o[k]||(o[k]={in:0,out:0}));o[k][e.sign>0?'in':'out']+=e.amt});return o};
 F.catTotals=(E,from,to,classes)=>{const o={};F.inRange(E,from,to).filter(e=>classes.includes(e.cls)).forEach(e=>{o[e.cat||'Other']=(o[e.cat||'Other']||0)+e.amt});return Object.entries(o).sort((a,b)=>b[1]-a[1])};
@@ -231,14 +240,13 @@ F.personalStats=(E,today,from,to)=>{
 /* ---------- monthly report ---------- */
 F.report=(S,month)=>{
   const E=F.flows(S),from=monthStart(month),to=monthEnd(month),sm=F.summary(E,from,to),af=F.accountFlow(S,E,from,to);
-  const openAll=af.biz.open+af.pers.open,closeAll=af.biz.close+af.pers.close;
   const lb=F.loanBalances(S),cust=S.cu.map(c=>F.outstanding(S,c,month));
   return{month,from,to,sm,af,
-    income:{collections:sm.collections,other:sm.otherIncome,opening:openAll},
-    spend:{company:sm.company,salary:sm.salary,bizexp:sm.bizexp,house:sm.house,personal:sm.personal,repay:sm.repay,total:sm.spend},
-    position:{received:sm.income,spent:sm.spend,closing:closeAll},
+    income:{collections:sm.collections,other:sm.otherIncome,opening:af.open},
+    spend:{company:sm.company,salary:sm.salary,bizexp:sm.bizexp,bizTotal:sm.bizTotal,house:sm.house,personal:sm.personal,persTotal:sm.persTotal,repay:sm.repay,unclass:sm.unclass,total:sm.spend},
+    position:{received:sm.income,spent:sm.spend,closing:af.close},
     outstanding:{customers:sum(cust,x=>x.total),company:F.companyUnpaid(S,month),salaries:F.salariesUnpaid(S,month),loansPayable:lb.payable,loansReceivable:lb.receivable},
-    cats:{biz:F.catTotals(E,from,to,['bizexp']),pers:F.catTotals(E,from,to,['house','personal'])},
+    cats:{biz:F.catTotals(E,from,to,['company','salary','bizexp']),pers:F.catTotals(E,from,to,['house','personal']),unc:F.catTotals(E,from,to,['unclass'])},
     methods:F.byMethod(E,from,to)};
 };
 
